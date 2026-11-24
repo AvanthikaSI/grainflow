@@ -1,0 +1,145 @@
+import { NextRequest } from "next/server";
+import { Types } from "mongoose";
+import { AppError, jsonBody, ok, withErrorHandling } from "@/src/lib/api";
+import { connectDB } from "@/src/lib/db";
+import { withActor } from "@/src/lib/audit";
+import { requireApiAccess } from "@/src/lib/auth-guards";
+import { modelMap } from "@/src/models";
+import { schemas } from "@/src/lib/validation";
+import { createPurchase } from "@/src/services/purchase.service";
+import { createProductionRun } from "@/src/services/production.service";
+import { createOrder, dispatchInvoice, recordPayment } from "@/src/services/sales.service";
+import { hashPassword } from "@/src/lib/password";
+import type { Role } from "@/src/lib/rbac";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Resource = keyof typeof modelMap;
+type Actor = { id: string; role?: Role };
+
+const idKeys = ["customerId", "supplierId", "productId", "itemId", "invoiceId", "orderId", "salesmanId", "productionRunId"];
+const sortable = new Set(["createdAt", "updatedAt", "requestedAt", "runDate", "invoiceDate", "purchaseDate", "paidAt", "at", "name"]);
+
+function resolve(resource: string): Resource {
+  if (!(resource in modelMap)) throw new AppError(404, `Unknown resource: ${resource}`);
+  return resource as Resource;
+}
+
+function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
+  const url = new URL(request.url);
+  const filter: Record<string, any> = {};
+
+  if (url.searchParams.get("active") === "true") filter.isActive = true;
+  if (url.searchParams.get("active") === "false") filter.isActive = false;
+
+  const status = url.searchParams.get("status");
+  if (status) filter.status = status;
+  const sourceType = url.searchParams.get("sourceType");
+  if (sourceType) filter.sourceType = sourceType;
+
+  for (const key of idKeys) {
+    const value = url.searchParams.get(key);
+    if (!value) continue;
+    if (!Types.ObjectId.isValid(value)) throw new AppError(400, `Invalid ${key}`);
+    filter[key] = new Types.ObjectId(value);
+  }
+
+  if (actor.role === "salesman" && Types.ObjectId.isValid(actor.id)) {
+    if (resource === "orders") filter.salesmanId = new Types.ObjectId(actor.id);
+    if (resource === "customers") filter.assignedCustomers = new Types.ObjectId(actor.id);
+  }
+
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  if (from || to) {
+    filter.createdAt = {};
+    if (from) filter.createdAt.$gte = new Date(from);
+    if (to) filter.createdAt.$lte = new Date(to);
+  }
+
+  const query = url.searchParams.get("q");
+  if (query) {
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [{ name: pattern }, { invoiceNumber: pattern }, { email: pattern }, { sku: pattern }];
+  }
+
+  if (resource === "audit-logs") {
+    const collectionName = url.searchParams.get("collectionName");
+    const userId = url.searchParams.get("userId");
+    if (collectionName) filter.collectionName = collectionName;
+    if (userId) {
+      if (!Types.ObjectId.isValid(userId)) throw new AppError(400, "Invalid userId");
+      filter.userId = new Types.ObjectId(userId);
+    }
+  }
+
+  return filter;
+}
+
+export async function GET(request: NextRequest, { params }: { params: { resource: string } }) {
+  return withErrorHandling(async () => {
+    await connectDB();
+    const resource = resolve(params.resource);
+    const actor = await requireApiAccess(`${resource}.read`);
+    const url = new URL(request.url);
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 50), 1), 200);
+    const page = Math.max(Number(url.searchParams.get("page") ?? 1), 1);
+    const sortParam = url.searchParams.get("sort") ?? "createdAt:desc";
+    const [sortField, direction] = sortParam.split(":");
+    const sort: Record<string, 1 | -1> = sortable.has(sortField)
+      ? { [sortField]: direction === "asc" ? 1 : -1 }
+      : { createdAt: -1 };
+    const filter = buildFilter(resource, request, actor);
+    const Model = modelMap[resource];
+    const [rows, total] = await Promise.all([
+      Model.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+      Model.countDocuments(filter),
+    ]);
+    return ok({ data: rows, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
+  });
+}
+
+export async function POST(request: NextRequest, { params }: { params: { resource: string } }) {
+  return withErrorHandling(async () => {
+    await connectDB();
+    const resource = resolve(params.resource);
+    const actor = await requireApiAccess(`${resource}.create`);
+    const raw = await jsonBody(request);
+    const schema = schemas[resource as keyof typeof schemas];
+    if (!schema) throw new AppError(405, `Create is not enabled for ${resource}`);
+    const body = schema.parse(raw) as Record<string, unknown>;
+    if ("createdBy" in body) body.createdBy = actor.id;
+    if (resource === "orders") body.salesmanId = actor.id;
+
+    return withActor(actor.id, async () => {
+      switch (resource) {
+        case "purchases":
+          return ok(await createPurchase(body as never, actor.id), 201);
+        case "production-runs":
+          return ok(await createProductionRun(body as never, actor.id), 201);
+        case "orders":
+          return ok(await createOrder(body as never, actor.id), 201);
+        case "dispatches":
+          return ok(await dispatchInvoice(body as never, actor.id), 201);
+        case "payments":
+          return ok(await recordPayment(body as never, actor.id), 201);
+        case "invoices":
+        case "audit-logs":
+        case "stock-ledger":
+        case "stock-balances":
+        case "settings":
+          throw new AppError(405, `${resource} are managed by their dedicated endpoints`);
+        case "users": {
+          const { password, ...profile } = body as { password: string };
+          const created = await modelMap.users.create({ ...profile, passwordHash: await hashPassword(password) });
+          const view = created.toObject() as Record<string, unknown>;
+          delete view.passwordHash;
+          return ok(view, 201);
+        }
+        default:
+          return ok(await modelMap[resource].create(body), 201);
+      }
+    });
+  });
+}
