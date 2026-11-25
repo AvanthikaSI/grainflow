@@ -19,7 +19,8 @@ export const roleHome: Record<Role, string> = {
 };
 
 const allRoles: readonly Role[] = roles;
-const operationsTeam: readonly Role[] = ["admin", "production", "owner"];
+const operationsTeam: readonly Role[] = ["admin", "production"];
+const productionViewers: readonly Role[] = ["admin", "production", "owner"];
 const financeTeam: readonly Role[] = ["admin", "accountant", "owner"];
 const readOnlyTeam: readonly Role[] = ["admin", "accountant", "owner"];
 
@@ -63,12 +64,23 @@ export const permissions = {
 
   "production-runs.read": ["admin", "production", "accountant", "owner"],
   "production-runs.create": operationsTeam,
-  "production-runs.update": ["admin", "production"],
+  "production-runs.update": [],
   "production-runs.delete": [],
   "production-runs.reverse": operationsTeam,
 
+  "costing.read": ["admin", "production", "accountant", "owner"],
+
+  "reports.read": readOnlyTeam,
+  "reports.export": readOnlyTeam,
+  "tally.export": ["admin", "accountant", "owner"],
+  "planning.read": ["admin", "production", "accountant", "owner"],
+
   "orders.read": ["salesman", "admin", "accountant", "owner"],
   "orders.create": ["salesman", "admin"],
+  "visits.read": ["salesman", "admin", "accountant", "owner"],
+  "visits.create": ["salesman", "admin"],
+  "visits.update": [],
+  "visits.delete": [],
   "orders.update": ["admin"],
   "orders.delete": [],
   "orders.approve": ["admin"],
@@ -79,6 +91,7 @@ export const permissions = {
   "invoices.update": [],
   "invoices.delete": [],
   "invoices.cancel": ["admin"],
+  "invoices.einvoice": ["admin", "accountant"],
 
   "dispatches.read": ["salesman", "admin", "accountant", "owner"],
   "dispatches.create": ["admin"],
@@ -86,13 +99,13 @@ export const permissions = {
   "dispatches.delete": [],
 
   "payments.read": financeTeam,
-  "payments.create": financeTeam,
-  "payments.update": financeTeam,
+  "payments.create": ["admin", "accountant"],
+  "payments.update": ["admin", "accountant"],
   "payments.delete": [],
 
   "overheads.read": ["admin", "production", "accountant", "owner"],
   "overheads.create": ["admin", "production", "accountant"],
-  "overheads.update": financeTeam,
+  "overheads.update": ["admin", "accountant"],
   "overheads.delete": [],
 
   "audit-logs.read": ["admin", "accountant", "owner"],
@@ -109,6 +122,11 @@ export const permissions = {
   "stock-balances.create": [],
   "stock-balances.update": [],
   "stock-balances.delete": [],
+
+  "stock-batches.read": allRoles,
+  "stock-batches.create": [],
+  "stock-batches.update": [],
+  "stock-batches.delete": [],
 
   "credit-notes.read": financeTeam,
   "credit-notes.create": [],
@@ -168,9 +186,11 @@ export function actionPermission(resource: string, label: string) {
 export function pageRoles(pathname: string): readonly Role[] {
   if (pathname.startsWith("/admin")) return ["admin", "owner"];
   if (pathname.startsWith("/salesman")) return ["salesman"];
-  if (pathname.startsWith("/production")) return [...operationsTeam];
+  if (pathname.startsWith("/production")) return [...productionViewers];
   if (pathname.startsWith("/accountant")) return [...readOnlyTeam];
   if (pathname.startsWith("/owner")) return ["owner"];
+  if (pathname.startsWith("/costing")) return permissions["costing.read"];
+  if (pathname.startsWith("/planning")) return permissions["planning.read"];
   if (pathname.startsWith("/settings")) return permissions["settings.read"];
   if (pathname.startsWith("/records/users")) return permissions["users.read"];
   if (pathname.startsWith("/records")) return allRoles;

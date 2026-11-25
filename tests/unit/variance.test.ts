@@ -23,6 +23,28 @@ describe("production variance", () => {
     const oil = result.lines.find((line) => line.itemId === "oil");
     expect(oil?.variancePct).toBe(5);
     expect(oil?.flagged).toBe(true);
+    expect(oil?.flagReason).toBe("consumption +5%");
     expect(result.lines.filter((line) => line.flagged)).toHaveLength(1);
+  });
+
+  it("uses component labels in run-level flags when available", () => {
+    const labelled = computeRunVariance({
+      plannedOutputQty: 200,
+      actualOutputQty: 200,
+      tolerancePct: 3,
+      lines: [{ itemId: "oil", label: "Refined oil", plannedQtyBase: 10000, actualQtyBase: 10500 }],
+    });
+    expect(labelled.flags).toContain("Refined oil: consumption +5%");
+  });
+
+  it("honours a configurable tolerance", () => {
+    const relaxed = computeRunVariance({
+      plannedOutputQty: 200,
+      actualOutputQty: 188,
+      tolerancePct: 6,
+      lines: [{ itemId: "oil", plannedQtyBase: 10000, actualQtyBase: 10500 }],
+    });
+    expect(relaxed.yieldFlagged).toBe(false);
+    expect(relaxed.lines[0].flagged).toBe(false);
   });
 });

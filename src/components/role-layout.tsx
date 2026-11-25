@@ -15,7 +15,7 @@ export async function RoleLayout({ role, pathname, children }: { role: Role; pat
 
   if (isDatabaseConfigured()) {
     try {
-      const [navigation, settings] = await Promise.all([getNavigationCounts(), getSettings()]);
+      const [navigation, settings] = await Promise.all([getNavigationCounts(user), getSettings()]);
       counts = navigation;
       workspaceName = settings.factoryName ?? workspaceName;
     } catch {

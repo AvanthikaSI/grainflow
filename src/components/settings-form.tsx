@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Save, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/src/lib/client-api";
+import { indianStateNames } from "@/src/lib/indian-states";
 
 type Settings = {
   factoryName?: string;
@@ -12,11 +13,11 @@ type Settings = {
   lowStockThresholdPct?: number | "";
 };
 
-const fields: Array<{ key: keyof Settings; label: string; type: string; helper?: string }> = [
+const fields: Array<{ key: keyof Settings; label: string; type: string; helper?: string; options?: string[] }> = [
   { key: "factoryName", label: "Factory name", type: "text", helper: "Shown as the workspace name." },
   { key: "ownerName", label: "Owner name", type: "text" },
-  { key: "homeState", label: "Home state", type: "text", helper: "Used to choose CGST/SGST or IGST on invoices." },
-  { key: "factoryGstin", label: "Factory GSTIN", type: "text" },
+  { key: "homeState", label: "Home state", type: "select", options: indianStateNames, helper: "Used to choose CGST/SGST or IGST on invoices." },
+  { key: "factoryGstin", label: "Factory GSTIN", type: "text", helper: "15 characters with a valid checksum." },
   { key: "lowStockThresholdPct", label: "Low-stock threshold (%)", type: "number", helper: "Applied to average finished-goods output." },
 ];
 
@@ -36,7 +37,10 @@ export function SettingsForm({ canEdit }: { canEdit: boolean }) {
     setSaving(true);
     setError("");
     try {
-      const payload = { ...values };
+      const payload: Record<string, unknown> = { ...values };
+      for (const [key, value] of Object.entries(payload)) {
+        if (value === "" && key !== "factoryGstin") delete payload[key];
+      }
       if (payload.lowStockThresholdPct === undefined || payload.lowStockThresholdPct === "") delete payload.lowStockThresholdPct;
       else payload.lowStockThresholdPct = Number(payload.lowStockThresholdPct);
       const saved = await apiFetch<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
@@ -69,13 +73,28 @@ export function SettingsForm({ canEdit }: { canEdit: boolean }) {
           {fields.map((field) => (
             <div className="field" key={String(field.key)}>
               <label>{field.label}</label>
-              <input
-                className="text-control"
-                type={field.type}
-                value={String(values[field.key] ?? "")}
-                onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
-                disabled={!canEdit}
-              />
+              {field.options ? (
+                <select
+                  className="select-control"
+                  value={String(values[field.key] ?? "")}
+                  onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                  disabled={!canEdit}
+                >
+                  <option value="">Select state…</option>
+                  {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              ) : (
+                <input
+                  className="text-control"
+                  type={field.type}
+                  value={String(values[field.key] ?? "")}
+                  onChange={(event) => setValues((current) => ({
+                    ...current,
+                    [field.key]: field.key === "factoryGstin" ? event.target.value.toUpperCase() : event.target.value,
+                  }))}
+                  disabled={!canEdit}
+                />
+              )}
               {field.helper ? <small>{field.helper}</small> : null}
             </div>
           ))}

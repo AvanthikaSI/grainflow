@@ -18,7 +18,7 @@ export async function nextSequence(counterId: string, session?: unknown) {
   const Counter = (await import("@/src/models")).Counter;
   const filter = { _id: counterId };
   const update = { $inc: { seq: 1 } };
-  const options: Record<string, unknown> = { new: true, upsert: true };
+  const options: Record<string, unknown> = { returnDocument: "after", upsert: true };
   if (session) options.session = session;
   const counter = await Counter.findOneAndUpdate(filter, update, options);
   return counter?.seq ?? 1;

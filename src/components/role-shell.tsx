@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import {
   BarChart3, Boxes, ChevronRight, ClipboardList, Factory, LayoutDashboard,
-  LifeBuoy, PackageCheck, ReceiptText, Settings2, ShieldCheck, ShoppingCart,
-  Sparkles, Users, WalletCards,
+  LifeBuoy, MapPinned, PackageCheck, ReceiptText, Settings2, ShieldCheck, ShoppingCart,
+  Sparkles, TriangleAlert, Users, WalletCards,
 } from "lucide-react";
 import { SignOutButton } from "@/src/components/sign-out-button";
 import { roleLabels, type Role } from "@/src/lib/rbac";
@@ -27,6 +27,9 @@ const icons: Record<NavIcon, typeof LayoutDashboard> = {
   purchases: ClipboardList,
   bom: ClipboardList,
   overheads: WalletCards,
+  reports: BarChart3,
+  visits: MapPinned,
+  planning: TriangleAlert,
 };
 
 function initials(name: string) {

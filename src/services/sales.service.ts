@@ -3,7 +3,8 @@ import { AppError } from "@/src/lib/apiError";
 import { getFinancialYearKey, formatCreditNoteNumber, formatInvoiceNumber, nextSequence } from "@/src/lib/financial-year";
 import { calculateInvoiceTotals, calculateLineTax } from "@/src/lib/gst";
 import { connectDB } from "@/src/lib/db";
-import { checkStockCoverage, postStockMovement, releaseStock, reserveStock } from "@/src/lib/ledger";
+import { checkStockCoverage, getBatchAvailability, postStockMovement, releaseStock, reserveStock } from "@/src/lib/ledger";
+import type { Role } from "@/src/lib/rbac";
 import { getSettings } from "@/src/lib/settings";
 import { withTransaction } from "@/src/lib/transactions";
 import { CreditNote, Customer, Dispatch, Invoice, Order, Payment, Product, ReversalEntry, StockLock, User } from "@/src/models";
@@ -13,30 +14,66 @@ function objectId(value: string) {
   return new Types.ObjectId(value);
 }
 
+function refId(value: unknown) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (value instanceof Types.ObjectId) return value.toString();
+  if (typeof value === "object") {
+    const _id = (value as { _id?: unknown })._id;
+    return _id ? String(_id) : "";
+  }
+  return String(value);
+}
+
 export async function createOrder(input: {
   customerId: string;
   salesmanId: string;
   lines: Array<{ productId: string; qty: number; unitPricePaisa?: number }>;
   requestedAt?: Date;
+  clientRequestId?: string;
+  captureSource?: "online" | "offline_sync";
   createdBy?: string;
-}, actorId?: string) {
+}, actorId?: string, actorRole?: Role) {
   await connectDB();
 
   return withTransaction(async (session) => {
+    if (input.clientRequestId) {
+      const existing = await Order.findOne({ clientRequestId: input.clientRequestId }).session(session).lean();
+      if (existing) {
+        if (existing.salesmanId.toString() !== input.salesmanId) {
+          throw new AppError(409, "This offline order id is already used by another salesman");
+        }
+        return existing;
+      }
+    }
+
     const customer = await Customer.findById(input.customerId).session(session).lean();
     if (!customer || customer.isActive === false) throw new AppError(404, "Customer not found");
 
     const salesman = await User.findById(input.salesmanId).session(session).lean();
     if (!salesman || salesman.isActive === false) throw new AppError(404, "Salesman not found");
 
+    if (actorRole === "salesman") {
+      if (!actorId || salesman._id.toString() !== actorId) {
+        throw new AppError(403, "Salesmen can only create orders for themselves");
+      }
+      const assigned = (salesman.assignedCustomers ?? []).map((id: unknown) => String(id));
+      if (assigned.length && !assigned.includes(customer._id.toString())) {
+        throw new AppError(403, "This customer is not assigned to you");
+      }
+    }
+
     const lines: Array<Record<string, unknown>> = [];
     const stockChecks: Array<Record<string, unknown>> = [];
+    const productIds = new Set<string>();
 
     for (const line of input.lines) {
       if (!Number.isInteger(line.qty) || line.qty <= 0) throw new AppError(400, "Order quantities must be whole numbers");
+      if (productIds.has(line.productId)) throw new AppError(400, "Duplicate product lines are not allowed");
+      productIds.add(line.productId);
       const product = await Product.findById(line.productId).session(session).lean();
       if (!product || product.isActive === false) throw new AppError(404, `Product not found: ${line.productId}`);
-      const unitPricePaisa = line.unitPricePaisa ?? product.sellingPricePaisa;
+      const unitPricePaisa = actorRole === "salesman" ? product.sellingPricePaisa : (line.unitPricePaisa ?? product.sellingPricePaisa);
       const coverage = await checkStockCoverage(product._id.toString(), line.qty, session);
       stockChecks.push({ ...coverage, productName: product.name });
       lines.push({
@@ -47,17 +84,26 @@ export async function createOrder(input: {
       });
     }
 
-    const order = await Order.create([{
-      customerId: customer._id,
-      salesmanId: salesman._id,
-      lines,
-      status: "submitted",
-      requestedAt: input.requestedAt ?? new Date(),
-      stockCheckResult: stockChecks,
-      createdBy: actorId ? objectId(actorId) : undefined,
-    }], { session });
-
-    return order[0];
+    try {
+      const order = await Order.create([{
+        customerId: customer._id,
+        salesmanId: salesman._id,
+        lines,
+        status: "submitted",
+        requestedAt: input.requestedAt ?? new Date(),
+        clientRequestId: input.clientRequestId,
+        captureSource: input.captureSource ?? "online",
+        stockCheckResult: stockChecks,
+        createdBy: actorId ? objectId(actorId) : undefined,
+      }], { session });
+      return order[0];
+    } catch (error) {
+      if (input.clientRequestId && typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+        const existing = await Order.findOne({ clientRequestId: input.clientRequestId }).session(session).lean();
+        if (existing) return existing;
+      }
+      throw error;
+    }
   });
 }
 
@@ -78,6 +124,12 @@ export async function approveOrder(orderId: string, actorId?: string, overrides?
     if (!settings.homeState) throw new AppError(409, "Configure the factory home state in settings before invoicing");
     const intraState = customer.state === settings.homeState;
     const overrideLines = overrides?.lines ?? [];
+    const orderProductIds = new Set(order.lines.map((line: { productId: unknown }) => String(line.productId)));
+    for (const override of overrideLines) {
+      if (!orderProductIds.has(override.productId)) {
+        throw new AppError(400, `Override product is not on this order: ${override.productId}`);
+      }
+    }
     const invoiceLineInputs: Array<{ taxableValuePaisa: number; gstRate: number }> = [];
     const invoiceLines: Array<Record<string, unknown>> = [];
     const updatedOrderLines: Array<Record<string, unknown>> = [];
@@ -107,8 +159,10 @@ export async function approveOrder(orderId: string, actorId?: string, overrides?
       });
       updatedOrderLines.push({ productId: product._id, productName: product.name, qty, unitPricePaisa });
 
+      const coverage = await checkStockCoverage(product._id.toString(), qty, session);
+      if (!coverage.covered) throw new AppError(409, `Insufficient stock for ${product.name}`, coverage);
       await reserveStock(product._id.toString(), qty, session);
-      stockChecks.push({ productId: product._id, productName: product.name, requested: qty, covered: true, shortage: 0 });
+      stockChecks.push({ ...coverage, productId: product._id, productName: product.name });
     }
 
     const totals = calculateInvoiceTotals(invoiceLineInputs, intraState);
@@ -131,7 +185,7 @@ export async function approveOrder(orderId: string, actorId?: string, overrides?
     const updated = await Order.findOneAndUpdate(
       { _id: order._id, status: "submitted" },
       { $set: { status: "invoiced", invoiceId: invoice[0]._id, lines: updatedOrderLines, stockCheckResult: stockChecks } },
-      { new: true, session },
+      { returnDocument: "after", session },
     );
     if (!updated) throw new AppError(409, "Order status changed while approving");
 
@@ -144,10 +198,53 @@ export async function rejectOrder(orderId: string, actorId?: string, reason?: st
   const updated = await Order.findOneAndUpdate(
     { _id: objectId(orderId), status: "submitted" },
     { $set: { status: "rejected", rejectionReason: reason } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
   if (!updated) throw new AppError(409, "Only submitted orders can be rejected");
   return updated;
+}
+
+export async function getOrderDetail(orderId: string, actor: { id?: string; role?: Role }) {
+  await connectDB();
+  const order = await Order.findById(objectId(orderId))
+    .populate("customerId", "name type state gstin address phone")
+    .populate("salesmanId", "name role")
+    .populate("lines.productId", "name sku sellingPricePaisa gstRate hsnCode")
+    .lean();
+  if (!order) throw new AppError(404, "Order not found");
+  if (actor.role === "salesman" && refId(order.salesmanId) !== actor.id) {
+    throw new AppError(403, "You can only view your own orders");
+  }
+
+  const coverage = await Promise.all(order.lines.map(async (line: { productId?: unknown; productName?: string; qty: number }) => {
+    const product = (line.productId ?? null) as unknown as { _id?: unknown; name?: string } | null;
+    const productId = refId(product ?? line.productId);
+    const result = await checkStockCoverage(productId, line.qty);
+    return { ...result, productName: line.productName ?? product?.name ?? "Product" };
+  }));
+
+  return { order, coverage };
+}
+
+export async function getInvoiceDetail(invoiceId: string, actor: { id?: string; role?: Role }) {
+  await connectDB();
+  const invoice = await Invoice.findById(objectId(invoiceId))
+    .populate("customerId", "name type state gstin address phone")
+    .populate("orderId", "status salesmanId requestedAt")
+    .populate("lines.productId", "name sku hsnCode")
+    .lean();
+  if (!invoice) throw new AppError(404, "Invoice not found");
+  if (actor.role === "salesman" && refId((invoice.orderId as { salesmanId?: unknown } | null)?.salesmanId) !== actor.id) {
+    throw new AppError(403, "You can only view invoices for your own orders");
+  }
+
+  const [dispatches, payments, outstanding] = await Promise.all([
+    Dispatch.find({ invoiceId: invoice._id }).sort({ dispatchedAt: 1 }).lean(),
+    Payment.find({ invoiceId: invoice._id }).sort({ paidAt: 1 }).lean(),
+    getOutstanding(invoice._id.toString()),
+  ]);
+
+  return { invoice, dispatches, payments, outstanding };
 }
 
 export async function dispatchInvoice(input: {
@@ -172,6 +269,12 @@ export async function dispatchInvoice(input: {
       ? input.lines
       : invoiceLines.map((line) => ({ productId: line.productId.toString(), qty: line.qty }));
 
+    const requestedIds = new Set<string>();
+    for (const line of requested) {
+      if (requestedIds.has(line.productId)) throw new AppError(400, "Duplicate dispatch product lines are not allowed");
+      requestedIds.add(line.productId);
+    }
+
     const dispatched = await Dispatch.find({ invoiceId: invoice._id, status: "active" }).session(session).lean();
     const alreadySent = new Map<string, number>();
     for (const record of dispatched) {
@@ -181,6 +284,8 @@ export async function dispatchInvoice(input: {
       }
     }
 
+    const dispatchId = new Types.ObjectId();
+    const newlySent = new Map<string, number>();
     const dispatchLines: Array<Record<string, unknown>> = [];
 
     for (const line of requested) {
@@ -194,27 +299,61 @@ export async function dispatchInvoice(input: {
       if ((lock?.reservedBaseQty ?? 0) < line.qty) throw new AppError(409, "Order stock is not reserved for this product");
 
       const ratePaisaPerBaseUnit = Math.round(invoiceLines[index].taxableValuePaisa / invoiceLines[index].qty);
-      await postStockMovement({
-        itemId: line.productId,
-        itemKind: "finished_good",
-        direction: "out",
-        qtyBase: line.qty,
-        ratePaisaPerBaseUnit,
-        sourceType: "dispatch",
-        sourceId: invoice._id.toString(),
-        lineKey: `dispatch:${invoice._id.toString()}:${index}`,
-        createdBy: actorId,
-        session,
-      });
+      const batchAllocations: Array<Record<string, unknown>> = [];
+      let toAllocate = line.qty;
+      const lots = await getBatchAvailability(line.productId, session);
+      for (const lot of lots) {
+        if (toAllocate <= 0) break;
+        const qty = Math.min(lot.remainingBaseQty, toAllocate);        await postStockMovement({
+          itemId: line.productId,
+          itemKind: "finished_good",
+          direction: "out",
+          qtyBase: qty,
+          ratePaisaPerBaseUnit,
+          sourceType: "dispatch",
+          sourceId: invoice._id.toString(),
+          lineKey: `dispatch:${dispatchId.toString()}:${index}:batch:${lot.batchId}`,
+          batchId: lot.batchId,
+          batchNumber: lot.batchNumber,
+          expiryDate: lot.expiryDate,
+          createdBy: actorId,
+          session,
+        });
+        batchAllocations.push({
+          batchId: objectId(lot.batchId),
+          batchNumber: lot.batchNumber,
+          expiryDate: lot.expiryDate,
+          qty,
+        });
+        toAllocate -= qty;
+      }
+      if (toAllocate > 0) {
+        await postStockMovement({
+          itemId: line.productId,
+          itemKind: "finished_good",
+          direction: "out",
+          qtyBase: toAllocate,
+          ratePaisaPerBaseUnit,
+          sourceType: "dispatch",
+          sourceId: invoice._id.toString(),
+          lineKey: `dispatch:${dispatchId.toString()}:${index}:unbatched`,
+          createdBy: actorId,
+          session,
+        });
+        batchAllocations.push({ batchNumber: "Unbatched", qty: toAllocate });
+      }
       await releaseStock(line.productId, line.qty, session);
+      newlySent.set(line.productId, (newlySent.get(line.productId) ?? 0) + line.qty);
       dispatchLines.push({
         productId: objectId(line.productId),
         productName: invoiceLines[index].productName,
         qty: line.qty,
+        batchAllocations,
       });
     }
 
     const created = await Dispatch.create([{
+      _id: dispatchId,
       invoiceId: invoice._id,
       lines: dispatchLines,
       dispatchedAt: new Date(),
@@ -222,7 +361,12 @@ export async function dispatchInvoice(input: {
       createdBy: actorId ? objectId(actorId) : undefined,
     }], { session });
 
-    if (invoice.orderId) {
+    const fullyDispatched = invoiceLines.every((line) => {
+      const productId = line.productId.toString();
+      const sent = (alreadySent.get(productId) ?? 0) + (newlySent.get(productId) ?? 0);
+      return sent >= line.qty;
+    });
+    if (fullyDispatched && invoice.orderId) {
       await Order.findOneAndUpdate(
         { _id: invoice.orderId, status: "invoiced" },
         { $set: { status: "dispatched" } },
@@ -265,7 +409,7 @@ export async function recordPayment(input: {
     }
     const payment = await Payment.create([{
       invoiceId: invoice._id,
-      customerId: objectId(input.customerId),
+      customerId: invoice.customerId,
       amountPaisa: input.amountPaisa,
       method: input.method,
       paidAt: input.paidAt ?? new Date(),
@@ -299,30 +443,49 @@ export async function cancelInvoice(invoiceId: string, actorId?: string, reason?
     const lines: Array<Record<string, unknown>> = [];
 
     const dispatches = await Dispatch.find({ invoiceId: invoice._id, status: "active" }).session(session);
+    const dispatchedByProduct = new Map<string, number>();
     for (const dispatch of dispatches) {
       for (const [index, line] of dispatch.lines.entries()) {
-        const entry = await postStockMovement({
-          itemId: line.productId.toString(),
-          itemKind: "finished_good",
-          direction: "in",
-          qtyBase: line.qty,
-          sourceType: "dispatch_return",
-          sourceId: invoice._id.toString(),
-          lineKey: `credit:${invoice._id.toString()}:${dispatch._id.toString()}:${index}`,
-          createdBy: actorId,
-          session,
-        });
-        lines.push({ itemId: line.productId, itemKind: "finished_good", direction: "in", qtyBase: line.qty, ledgerEntryId: entry._id });
+        const productId = line.productId.toString();
+        dispatchedByProduct.set(productId, (dispatchedByProduct.get(productId) ?? 0) + line.qty);
+        const batchAllocations = (line.batchAllocations ?? []) as Array<{
+          batchId?: { toString(): string };
+          batchNumber?: string;
+          expiryDate?: Date;
+          qty: number;
+        }>;
+        const allocations: Array<{ batchId?: { toString(): string }; batchNumber?: string; expiryDate?: Date; qty: number }> = batchAllocations.length ? batchAllocations : [{ qty: line.qty }];
+        for (const [allocationIndex, allocation] of allocations.entries()) {
+          const entry = await postStockMovement({
+            itemId: productId,
+            itemKind: "finished_good",
+            direction: "in",
+            qtyBase: allocation.qty,
+            sourceType: "dispatch_return",
+            sourceId: invoice._id.toString(),
+            lineKey: `credit:${invoice._id.toString()}:${dispatch._id.toString()}:${index}:${allocationIndex}`,
+            batchId: allocation.batchId?.toString(),
+            batchNumber: allocation.batchNumber === "Unbatched" ? undefined : allocation.batchNumber,
+            expiryDate: allocation.expiryDate,
+            createdBy: actorId,
+            session,
+          });
+          lines.push({ itemId: line.productId, itemKind: "finished_good", direction: "in", qtyBase: allocation.qty, ledgerEntryId: entry._id });
+        }
       }
       dispatch.status = "cancelled";
       dispatch.reversalId = reversalId;
       await dispatch.save({ session });
     }
 
-    if (!dispatches.length) {
-      for (const line of invoiceLines) {
-        await releaseStock(line.productId.toString(), line.qty, session);
-      }
+    const invoiceQtyByProduct = new Map<string, number>();
+    for (const line of invoiceLines) {
+      const productId = line.productId.toString();
+      invoiceQtyByProduct.set(productId, (invoiceQtyByProduct.get(productId) ?? 0) + line.qty);
+    }
+    for (const [productId, invoiceQty] of invoiceQtyByProduct) {
+      const remaining = Math.max(invoiceQty - (dispatchedByProduct.get(productId) ?? 0), 0);
+      if (remaining > 0) await releaseStock(productId, remaining, session);
     }
 
     const payments = await Payment.find({ invoiceId: invoice._id, status: "active" }).session(session);
@@ -360,7 +523,7 @@ export async function cancelInvoice(invoiceId: string, actorId?: string, reason?
     const updated = await Invoice.findOneAndUpdate(
       { _id: invoice._id },
       { $set: { status: "cancelled", creditNoteId: creditNote[0]._id, reversalId } },
-      { new: true, session },
+      { returnDocument: "after", session },
     );
     return updated;
   });

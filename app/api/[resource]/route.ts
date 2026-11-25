@@ -9,6 +9,8 @@ import { schemas } from "@/src/lib/validation";
 import { createPurchase } from "@/src/services/purchase.service";
 import { createProductionRun } from "@/src/services/production.service";
 import { createOrder, dispatchInvoice, recordPayment } from "@/src/services/sales.service";
+import { createOverhead } from "@/src/services/costing.service";
+import { createVisit } from "@/src/services/visit.service";
 import { hashPassword } from "@/src/lib/password";
 import type { Role } from "@/src/lib/rbac";
 
@@ -19,14 +21,32 @@ type Resource = keyof typeof modelMap;
 type Actor = { id: string; role?: Role };
 
 const idKeys = ["customerId", "supplierId", "productId", "itemId", "invoiceId", "orderId", "salesmanId", "productionRunId"];
-const sortable = new Set(["createdAt", "updatedAt", "requestedAt", "runDate", "invoiceDate", "purchaseDate", "paidAt", "at", "name"]);
+const sortable = new Set(["createdAt", "updatedAt", "requestedAt", "runDate", "invoiceDate", "purchaseDate", "paidAt", "dispatchedAt", "capturedAt", "receivedAt", "at", "name"]);
+
+const populatePaths: Partial<Record<Resource, string[]>> = {
+  products: [],
+  customers: ["priceListId"],
+  suppliers: [],
+  "inventory-items": [],
+  bom: ["productId", "lines.itemId"],
+  "price-list": ["customerId", "productId"],
+  purchases: ["supplierId", "lines.itemId"],
+  "production-runs": ["productId", "issuedLines.itemId"],
+  orders: ["customerId", "salesmanId", "lines.productId"],
+  invoices: ["customerId", "orderId", "lines.productId"],
+  dispatches: ["invoiceId", "lines.productId"],
+  payments: ["invoiceId", "customerId"],
+  overheads: ["productionRunId"],
+  visits: ["salesmanId", "customerId"],
+  "stock-batches": ["itemId"],
+};
 
 function resolve(resource: string): Resource {
   if (!(resource in modelMap)) throw new AppError(404, `Unknown resource: ${resource}`);
   return resource as Resource;
 }
 
-function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
+async function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
   const url = new URL(request.url);
   const filter: Record<string, any> = {};
 
@@ -37,6 +57,10 @@ function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
   if (status) filter.status = status;
   const sourceType = url.searchParams.get("sourceType");
   if (sourceType) filter.sourceType = sourceType;
+  if (resource === "production-runs" && url.searchParams.get("flagged") === "true") {
+    filter["varianceFlags.0"] = { $exists: true };
+    filter.status = "posted";
+  }
 
   for (const key of idKeys) {
     const value = url.searchParams.get(key);
@@ -45,9 +69,19 @@ function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
     filter[key] = new Types.ObjectId(value);
   }
 
+  const recordId = url.searchParams.get("recordId");
+  if (recordId) {
+    if (!Types.ObjectId.isValid(recordId)) throw new AppError(400, "Invalid recordId");
+    filter._id = new Types.ObjectId(recordId);
+  }
+
   if (actor.role === "salesman" && Types.ObjectId.isValid(actor.id)) {
-    if (resource === "orders") filter.salesmanId = new Types.ObjectId(actor.id);
-    if (resource === "customers") filter.assignedCustomers = new Types.ObjectId(actor.id);
+    if (resource === "orders" || resource === "visits") filter.salesmanId = new Types.ObjectId(actor.id);
+    if (resource === "customers") {
+      const user = await modelMap.users.findById(actor.id).select("assignedCustomers").lean() as { assignedCustomers?: Types.ObjectId[] } | null;
+      const assigned = user?.assignedCustomers ?? [];
+      if (assigned.length) filter._id = { $in: assigned };
+    }
   }
 
   const from = url.searchParams.get("from");
@@ -61,7 +95,11 @@ function buildFilter(resource: Resource, request: NextRequest, actor: Actor) {
   const query = url.searchParams.get("q");
   if (query) {
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    filter.$or = [{ name: pattern }, { invoiceNumber: pattern }, { email: pattern }, { sku: pattern }];
+    filter.$or = [
+      { name: pattern }, { invoiceNumber: pattern }, { email: pattern }, { sku: pattern },
+      { gstin: pattern }, { state: pattern }, { hsnCode: pattern }, { category: pattern },
+      { contact: pattern }, { phone: pattern }, { type: pattern },
+    ];
   }
 
   if (resource === "audit-logs") {
@@ -90,12 +128,11 @@ export async function GET(request: NextRequest, { params }: { params: { resource
     const sort: Record<string, 1 | -1> = sortable.has(sortField)
       ? { [sortField]: direction === "asc" ? 1 : -1 }
       : { createdAt: -1 };
-    const filter = buildFilter(resource, request, actor);
+    const filter = await buildFilter(resource, request, actor);
     const Model = modelMap[resource];
-    const [rows, total] = await Promise.all([
-      Model.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
-      Model.countDocuments(filter),
-    ]);
+    const query = Model.find(filter).sort(sort).skip((page - 1) * limit).limit(limit);
+    for (const path of populatePaths[resource] ?? []) query.populate(path, "name invoiceNumber email sku packSize");
+    const [rows, total] = await Promise.all([query.lean(), Model.countDocuments(filter)]);
     return ok({ data: rows, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
   });
 }
@@ -110,7 +147,7 @@ export async function POST(request: NextRequest, { params }: { params: { resourc
     if (!schema) throw new AppError(405, `Create is not enabled for ${resource}`);
     const body = schema.parse(raw) as Record<string, unknown>;
     if ("createdBy" in body) body.createdBy = actor.id;
-    if (resource === "orders") body.salesmanId = actor.id;
+    if (resource === "orders" || resource === "visits") body.salesmanId = actor.id;
 
     return withActor(actor.id, async () => {
       switch (resource) {
@@ -119,11 +156,15 @@ export async function POST(request: NextRequest, { params }: { params: { resourc
         case "production-runs":
           return ok(await createProductionRun(body as never, actor.id), 201);
         case "orders":
-          return ok(await createOrder(body as never, actor.id), 201);
+          return ok(await createOrder(body as never, actor.id, actor.role), 201);
+        case "visits":
+          return ok(await createVisit(body as never, actor.id, actor.role), 201);
         case "dispatches":
           return ok(await dispatchInvoice(body as never, actor.id), 201);
         case "payments":
           return ok(await recordPayment(body as never, actor.id), 201);
+        case "overheads":
+          return ok(await createOverhead(body as never, actor.id), 201);
         case "invoices":
         case "audit-logs":
         case "stock-ledger":

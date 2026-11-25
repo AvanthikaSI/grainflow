@@ -1,10 +1,17 @@
 import { z } from "zod";
+import { isValidGstin, normalizeGstin } from "@/src/lib/gstin";
+import { isIndianState } from "@/src/lib/indian-states";
 
 const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid MongoDB id");
 const paisa = z.number().int().nonnegative();
 const positiveInt = z.number().int().positive();
 const unit = z.enum(["g", "kg", "ml", "L", "piece", "packet", "carton"]);
 const baseUnit = z.enum(["g", "ml", "piece", "packet"]);
+const indianState = z.string().refine(isIndianState, "Select a valid Indian state or union territory");
+const gstinInput = z.preprocess(
+  (value) => normalizeGstin(value),
+  z.string().refine(isValidGstin, "Invalid GSTIN").nullable(),
+).optional();
 
 const productSchema = z.object({
   name: z.string().min(2),
@@ -21,19 +28,19 @@ const productSchema = z.object({
 const customerSchema = z.object({
   name: z.string().min(2),
   type: z.enum(["retailer", "distributor"]),
-  gstin: z.string().regex(/^[0-9A-Z]{15}$/).nullable().optional(),
-  state: z.string().min(2),
+  gstin: gstinInput,
+  state: indianState,
   address: z.string().optional(),
   phone: z.string().optional(),
   creditLimitPaisa: paisa.optional(),
-  priceListId: id.optional(),
+  priceListId: id.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
 const supplierSchema = z.object({
   name: z.string().min(2),
-  gstin: z.string().regex(/^[0-9A-Z]{15}$/).optional().or(z.literal("")),
-  state: z.string().min(2),
+  gstin: gstinInput,
+  state: indianState,
   contact: z.string().optional(),
   isActive: z.boolean().optional(),
 });
@@ -61,6 +68,9 @@ const bomSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+const batchNumber = z.string().trim().min(1).max(80).optional();
+const expiryDate = z.coerce.date().optional();
+
 const purchaseSchema = z.object({
   supplierId: id,
   lines: z.array(z.object({
@@ -68,6 +78,8 @@ const purchaseSchema = z.object({
     qty: z.number().positive(),
     unit,
     ratePaisa: paisa,
+    batchNumber,
+    expiryDate,
   })).min(1),
   invoiceRefNumber: z.string().optional(),
   purchaseDate: z.coerce.date(),
@@ -84,7 +96,9 @@ const productionRunSchema = z.object({
     unit,
   })).min(1),
   actualOutputQty: positiveInt,
-  wastage: z.record(z.string(), z.number()).optional(),
+  outputBatchNumber: batchNumber,
+  outputExpiryDate: expiryDate,
+  wastage: z.record(z.string().min(1), z.number().nonnegative()).optional(),
   overheads: z.array(z.object({
     type: z.enum(["labour", "power", "gas", "other"]),
     amountPaisa: paisa,
@@ -102,7 +116,19 @@ const orderSchema = z.object({
     unitPricePaisa: paisa.optional(),
   })).min(1),
   requestedAt: z.coerce.date().optional(),
+  clientRequestId: z.string().trim().min(8).max(120).regex(/^[a-zA-Z0-9._:-]+$/, "Invalid client request id").optional(),
+  captureSource: z.enum(["online", "offline_sync"]).optional(),
   createdBy: id.optional(),
+});
+
+const visitSchema = z.object({
+  customerId: id,
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracyMeters: z.number().nonnegative().optional(),
+  capturedAt: z.coerce.date().optional(),
+  source: z.enum(["gps", "manual"]).optional(),
+  notes: z.string().max(500).optional(),
 });
 
 const invoiceSchema = z.object({
@@ -119,7 +145,7 @@ const invoiceSchema = z.object({
     sgstPaisa: paisa,
     igstPaisa: paisa,
   })).min(1),
-  placeOfSupplyState: z.string().min(2),
+  placeOfSupplyState: indianState,
   taxableValuePaisa: paisa,
   taxPaisa: paisa,
   totalPaisa: paisa,
@@ -150,6 +176,13 @@ const overheadSchema = z.object({
   createdBy: id.optional(),
 });
 
+const priceListSchema = z.object({
+  customerId: id.nullable().optional(),
+  productId: id,
+  pricePaisa: paisa,
+  effectiveFrom: z.coerce.date().optional(),
+});
+
 const settingsSchema = z.object({
   key: z.string().min(1),
   value: z.unknown(),
@@ -176,10 +209,12 @@ export const schemas = {
   purchases: purchaseSchema,
   "production-runs": productionRunSchema,
   orders: orderSchema,
+  visits: visitSchema,
   invoices: invoiceSchema,
   dispatches: dispatchSchema,
   payments: paymentSchema,
   overheads: overheadSchema,
+  "price-list": priceListSchema,
   settings: settingsSchema,
 } as const;
 
@@ -190,6 +225,7 @@ export const patchSchemas = {
   suppliers: supplierSchema.partial(),
   "inventory-items": inventoryItemSchema.partial(),
   bom: bomSchema.partial(),
+  "price-list": priceListSchema.partial(),
   overheads: overheadSchema.partial(),
   payments: paymentSchema.partial(),
 } as const;

@@ -1,4 +1,4 @@
-import { formatPaisa } from "@/src/lib/money";
+import { formatCount, formatPaisa } from "@/src/lib/money";
 import { getNestedValue, type ColumnConfig } from "@/src/lib/resource-config";
 
 export function StatusPill({ value }: { value: unknown }) {
@@ -25,14 +25,23 @@ export function formatDate(value: unknown) {
   return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(date);
 }
 
+function displayName(value: unknown) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "object") {
+    const doc = value as Record<string, unknown>;
+    return String(doc.name ?? doc.invoiceNumber ?? doc.sku ?? shortId(doc._id ?? doc));
+  }
+  return String(value);
+}
+
 function summarizeLines(value: unknown) {
   if (!Array.isArray(value) || value.length === 0) return "—";
   const parts = value.slice(0, 3).map((line) => {
     if (!line || typeof line !== "object") return "Line";
     const item = line as Record<string, unknown>;
-    const name = item.itemName ?? item.productName ?? item.itemId ?? item.productId ?? "Item";
+    const name = displayName(item.itemName) ?? displayName(item.productName) ?? displayName(item.itemId) ?? displayName(item.productId) ?? "Item";
     const qty = item.qtyBase ?? item.qty ?? item.actualQtyBase;
-    return qty ? `${String(name)} · ${qty}` : String(name);
+    return qty ? `${name} · ${String(qty)}` : name;
   });
   return value.length > 3 ? `${parts.join(", ")} +${value.length - 3}` : parts.join(", ");
 }
@@ -55,7 +64,16 @@ export function formatCell(row: Record<string, unknown>, column: ColumnConfig) {
       return <StatusPill value={raw} />;
     case "lines":
       return <span className="cell-lines">{summarizeLines(raw)}</span>;
+    case "coverage": {
+      const checks = Array.isArray(raw)
+        ? raw.filter((check): check is { covered?: boolean; shortage?: number; productName?: string } => Boolean(check) && typeof check === "object")
+        : [];
+      if (!checks.length) return <span className="muted">—</span>;
+      const shortages = checks.filter((check) => check.covered === false);
+      const title = shortages.map((check) => `${check.productName ?? "Item"}: short ${formatCount(check.shortage ?? 0)}`).join("\n");
+      return <span className={`status-pill ${shortages.length ? "bad" : "good"}`} title={title}><i />{shortages.length ? `${shortages.length} short` : "Covered"}</span>;
+    }
     default:
-      return typeof raw === "object" ? shortId((raw as { _id?: unknown })._id ?? raw) : String(raw);
+      return displayName(raw) ?? "—";
   }
 }

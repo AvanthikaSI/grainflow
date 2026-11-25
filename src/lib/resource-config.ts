@@ -1,5 +1,7 @@
+import { indianStateNames } from "@/src/lib/indian-states";
+
 export type FieldType = "text" | "password" | "number" | "date" | "select" | "textarea" | "boolean" | "json" | "lines" | "packSize";
-export type LineMode = "inventory" | "bom" | "production" | "order";
+export type LineMode = "inventory" | "purchase" | "bom" | "production" | "order";
 
 export type FieldConfig = {
   key: string;
@@ -9,6 +11,7 @@ export type FieldConfig = {
   options?: string[];
   optionsResource?: string;
   optionLabelKey?: string;
+  nullable?: boolean;
   paisa?: boolean;
   helper?: string;
   lineMode?: LineMode;
@@ -18,7 +21,7 @@ export type FieldConfig = {
 export type ColumnConfig = {
   key: string;
   label: string;
-  format?: "text" | "paisa" | "date" | "count" | "status" | "lines";
+  format?: "text" | "paisa" | "date" | "count" | "status" | "lines" | "coverage";
 };
 
 export type ActionConfig = {
@@ -50,6 +53,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "hsnCode", label: "HSN code", type: "text", required: true },
       { key: "gstRate", label: "GST rate (%)", type: "number", required: true },
       { key: "sellingPricePaisa", label: "Selling price", type: "number", required: true, paisa: true },
+      { key: "isActive", label: "Active", type: "boolean" },
     ],
     columns: [
       { key: "name", label: "Product" },
@@ -66,11 +70,13 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     fields: [
       { key: "name", label: "Customer name", type: "text", required: true },
       { key: "type", label: "Customer type", type: "select", options: ["retailer", "distributor"], required: true },
-      { key: "gstin", label: "GSTIN", type: "text" },
-      { key: "state", label: "State", type: "text", required: true },
+      { key: "gstin", label: "GSTIN", type: "text", nullable: true, helper: "Optional for unregistered buyers; checksum is verified." },
+      { key: "state", label: "State", type: "select", options: indianStateNames, required: true },
       { key: "address", label: "Address", type: "textarea", wide: true },
       { key: "phone", label: "Phone", type: "text" },
       { key: "creditLimitPaisa", label: "Credit limit", type: "number", paisa: true },
+      { key: "priceListId", label: "Customer price list", type: "select", optionsResource: "price-list", optionLabelKey: "productId", nullable: true },
+      { key: "isActive", label: "Active", type: "boolean" },
     ],
     columns: [
       { key: "name", label: "Customer" },
@@ -86,9 +92,10 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     description: "Vendors used when recording raw-material and packaging receipts.",
     fields: [
       { key: "name", label: "Supplier name", type: "text", required: true },
-      { key: "gstin", label: "GSTIN", type: "text" },
-      { key: "state", label: "State", type: "text", required: true },
+      { key: "gstin", label: "GSTIN", type: "text", nullable: true, helper: "Optional; checksum is verified when provided." },
+      { key: "state", label: "State", type: "select", options: indianStateNames, required: true },
       { key: "contact", label: "Contact", type: "text" },
+      { key: "isActive", label: "Active", type: "boolean" },
     ],
     columns: [
       { key: "name", label: "Supplier" },
@@ -107,6 +114,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "baseUnit", label: "Base unit", type: "select", options: ["g", "ml", "piece", "packet"], required: true },
       { key: "unitsPerCarton", label: "Units per carton", type: "number" },
       { key: "reorderLevel", label: "Reorder level (base units)", type: "number" },
+      { key: "isActive", label: "Active", type: "boolean" },
     ],
     columns: [
       { key: "name", label: "Item" },
@@ -126,7 +134,8 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "version", label: "Version", type: "number", required: true },
       { key: "effectiveFrom", label: "Effective from", type: "date", required: true },
       { key: "tolerancePct", label: "Variance tolerance (%)", type: "number" },
-      { key: "lines", label: "BOM lines", type: "lines", lineMode: "bom", wide: true, required: true },
+      { key: "lines", label: "BOM lines", type: "lines", lineMode: "bom", optionsResource: "inventory-items", optionLabelKey: "name", wide: true, required: true, helper: "Raw and packaging items consumed for one batch." },
+      { key: "isActive", label: "Active", type: "boolean" },
     ],
     columns: [
       { key: "productId", label: "Product" },
@@ -143,7 +152,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "supplierId", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "name", required: true },
       { key: "purchaseDate", label: "Purchase date", type: "date", required: true },
       { key: "invoiceRefNumber", label: "Supplier invoice reference", type: "text" },
-      { key: "lines", label: "Received lines", type: "lines", lineMode: "inventory", wide: true, required: true },
+      { key: "lines", label: "Received lines", type: "lines", lineMode: "purchase", optionsResource: "inventory-items", optionLabelKey: "name", wide: true, required: true, helper: "Add a batch number and expiry date to track lots; FEFO dispatch consumes the earliest expiry first." },
     ],
     columns: [
       { key: "invoiceRefNumber", label: "Reference" },
@@ -159,7 +168,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     fields: [
       { key: "productId", label: "Product", type: "select", optionsResource: "products", optionLabelKey: "name", required: true },
       { key: "runDate", label: "Run date", type: "date", required: true },
-      { key: "issuedLines", label: "Actual issued quantities", type: "lines", lineMode: "production", wide: true, required: true },
+      { key: "issuedLines", label: "Actual issued quantities", type: "lines", lineMode: "production", optionsResource: "inventory-items", optionLabelKey: "name", wide: true, required: true },
       { key: "actualOutputQty", label: "Good output", type: "number", required: true },
       { key: "wastage", label: "Wastage map", type: "json", wide: true, helper: "JSON object, for example: {\"pouchesDamaged\": 6}" },
       { key: "overheads", label: "Run overheads", type: "json", wide: true, helper: "JSON array of { type, amountPaisa }" },
@@ -181,13 +190,14 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     fields: [
       { key: "customerId", label: "Customer", type: "select", optionsResource: "customers", optionLabelKey: "name", required: true },
       { key: "salesmanId", label: "Salesman", type: "select", optionsResource: "users", optionLabelKey: "name", required: true },
-      { key: "lines", label: "Order lines", type: "lines", lineMode: "order", wide: true, required: true },
+      { key: "lines", label: "Order lines", type: "lines", lineMode: "order", optionsResource: "products", optionLabelKey: "name", wide: true, required: true },
     ],
     columns: [
       { key: "_id", label: "Order" },
       { key: "customerId", label: "Customer" },
       { key: "lines", label: "Lines", format: "lines" },
       { key: "requestedAt", label: "Requested", format: "date" },
+      { key: "stockCheckResult", label: "Stock check", format: "coverage" },
       { key: "status", label: "Status", format: "status" },
     ],
     actions: [
@@ -215,7 +225,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     description: "Finished-goods outbound movements tied to an invoice.",
     fields: [
       { key: "invoiceId", label: "Invoice", type: "select", optionsResource: "invoices", optionLabelKey: "invoiceNumber", required: true },
-      { key: "lines", label: "Dispatch lines", type: "lines", lineMode: "order", wide: true, required: true },
+      { key: "lines", label: "Dispatch lines", type: "lines", lineMode: "order", optionsResource: "products", optionLabelKey: "name", wide: true, required: true },
     ],
     columns: [
       { key: "invoiceId", label: "Invoice" },
@@ -261,6 +271,20 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "createdAt", label: "Recorded", format: "date" },
     ],
   },
+  visits: {
+    title: "Visit log",
+    description: "GPS-stamped salesman visits captured from the sales workspace.",
+    fields: [],
+    columns: [
+      { key: "capturedAt", label: "Captured", format: "date" },
+      { key: "salesmanId", label: "Salesman" },
+      { key: "customerId", label: "Customer" },
+      { key: "lat", label: "Latitude", format: "text" },
+      { key: "lng", label: "Longitude", format: "text" },
+      { key: "accuracyMeters", label: "Accuracy (m)", format: "count" },
+    ],
+    readOnly: true,
+  },
   "audit-logs": {
     title: "Audit trail",
     description: "Automatic before-and-after record of every application mutation.",
@@ -274,9 +298,25 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
     ],
     readOnly: true,
   },
+  "price-list": {
+    title: "Price lists",
+    description: "Optional customer-specific prices. A blank customer means the price applies to every customer.",
+    fields: [
+      { key: "customerId", label: "Customer", type: "select", optionsResource: "customers", optionLabelKey: "name", nullable: true },
+      { key: "productId", label: "Product", type: "select", optionsResource: "products", optionLabelKey: "name", required: true },
+      { key: "pricePaisa", label: "Price", type: "number", paisa: true, required: true },
+      { key: "effectiveFrom", label: "Effective from", type: "date", required: true },
+    ],
+    columns: [
+      { key: "customerId", label: "Customer" },
+      { key: "productId", label: "Product" },
+      { key: "pricePaisa", label: "Price", format: "paisa" },
+      { key: "effectiveFrom", label: "Effective", format: "date" },
+    ],
+  },
   users: {
     title: "Users",
-    description: "Role-based team accounts. Passwords are hashed with scrypt before storage.",
+    description: "Role-based team accounts. Passwords are hashed with bcrypt before storage.",
     fields: [
       { key: "name", label: "Full name", type: "text", required: true },
       { key: "email", label: "Email", type: "text", required: true },
@@ -302,9 +342,11 @@ export const resourceOrder = [
   "suppliers",
   "inventory-items",
   "bom",
+  "price-list",
   "purchases",
   "production-runs",
   "orders",
+  "visits",
   "invoices",
   "dispatches",
   "payments",

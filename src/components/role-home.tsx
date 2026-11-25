@@ -7,7 +7,7 @@ import { formatCount, formatPaisa } from "@/src/lib/money";
 import { formatDate, StatusPill } from "@/src/components/ui";
 import { getDashboardSnapshot, type DashboardSnapshot } from "@/src/services/dashboard.service";
 import { isDatabaseConfigured } from "@/src/lib/db";
-import { roleLabels, type Role } from "@/src/lib/rbac";
+import { canAccess, roleLabels, type Role } from "@/src/lib/rbac";
 import { roleNavigation } from "@/src/lib/navigation";
 
 type MetricKey = "ordersToday" | "monthRevenuePaisa" | "productionOutputQty" | "inventoryValuePaisa" | "outstandingPaisa" | "flaggedRuns" | "lowStockItems";
@@ -30,12 +30,12 @@ const metricMeta: Record<MetricKey, { label: string; note: string; icon: typeof 
   lowStockItems: { label: "Low stock", note: "Items at or below reorder level", icon: Boxes, color: "red", format: formatCount },
 };
 
-export async function RoleHome({ role, userName }: { role: Role; userName: string }) {
+export async function RoleHome({ role, userName, userId }: { role: Role; userName: string; userId?: string }) {
   let snapshot: DashboardSnapshot | null = null;
   let connectionError = "";
   if (isDatabaseConfigured()) {
     try {
-      snapshot = await getDashboardSnapshot();
+      snapshot = await getDashboardSnapshot({ role, id: userId });
     } catch (error) {
       connectionError = error instanceof Error ? error.message : "Database is unavailable";
     }
@@ -43,6 +43,10 @@ export async function RoleHome({ role, userName }: { role: Role; userName: strin
 
   const today = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
   const navigation = roleNavigation[role];
+  const canViewOrders = canAccess(role, "orders.read");
+  const canViewStock = canAccess(role, "stock.read");
+  const canViewProduction = canAccess(role, "production-runs.read");
+  const canViewAudits = canAccess(role, "audit-logs.read");
 
   return (
     <main className="page-wrap">
@@ -80,78 +84,86 @@ export async function RoleHome({ role, userName }: { role: Role; userName: strin
       </div>
 
       <div className="main-grid">
-        <section className="panel orders-panel">
-          <div className="panel-header"><div><p className="eyebrow">LIVE PIPELINE</p><h2>Recent orders</h2></div><Link href="/records/orders" className="text-button">View all <ChevronRight size={15} /></Link></div>
-          {snapshot?.orders.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ITEMS</th><th>STATUS</th></tr></thead>
-                <tbody>
-                  {snapshot.orders.slice(0, 6).map((order) => (
-                    <tr key={String(order.id)}>
-                      <td><span className="order-id">#{String(order.id).slice(-6).toUpperCase()}</span><small>{formatDate(order.requestedAt)}</small></td>
-                      <td><strong>{String(order.customerName)}</strong></td>
-                      <td>{formatCount(Number(order.lineCount))}</td>
-                      <td><StatusPill value={order.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <div className="empty-state"><span className="empty-icon"><ClipboardList size={20} /></span><div><strong>No orders yet</strong><p>Orders will appear here as they are submitted.</p></div></div>}
-        </section>
+        {canViewOrders ? (
+          <section className="panel orders-panel">
+            <div className="panel-header"><div><p className="eyebrow">LIVE PIPELINE</p><h2>Recent orders</h2></div><Link href="/records/orders" className="text-button">View all <ChevronRight size={15} /></Link></div>
+            {snapshot?.orders.length ? (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>ITEMS</th><th>STATUS</th></tr></thead>
+                  <tbody>
+                    {snapshot.orders.slice(0, 6).map((order) => (
+                      <tr key={String(order.id)}>
+                        <td><span className="order-id">#{String(order.id).slice(-6).toUpperCase()}</span><small>{formatDate(order.requestedAt)}</small></td>
+                        <td><strong>{String(order.customerName)}</strong></td>
+                        <td>{formatCount(Number(order.lineCount))}</td>
+                        <td><StatusPill value={order.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <div className="empty-state"><span className="empty-icon"><ClipboardList size={20} /></span><div><strong>No orders yet</strong><p>Orders will appear here as they are submitted.</p></div></div>}
+          </section>
+        ) : null}
 
-        <section className="panel stock-panel">
-          <div className="panel-header"><div><p className="eyebrow">INVENTORY HEALTH</p><h2>Stock snapshot</h2></div><Link href="/stock" className="icon-button"><ChevronRight size={17} /></Link></div>
-          {snapshot?.stock.length ? (
-            <div className="stock-list">
-              {snapshot.stock.slice(0, 6).map((item) => {
-                const closing = Number(item.closingBaseQty ?? 0);
-                const reorder = Number(item.reorderLevel ?? 0);
-                const percent = reorder > 0 ? Math.min(100, Math.round((closing / reorder) * 100)) : 100;
-                return (
-                  <div className="stock-item" key={String(item.id)}>
-                    <div className="stock-line"><span className="stock-name">{String(item.name)}</span><span className={`stock-note ${item.low ? "red" : "teal"}`}>{item.low ? "Below reorder" : "Healthy"}</span></div>
-                    <div className="stock-meta"><span>{formatCount(closing)} {String(item.baseUnit)}</span><span>{reorder > 0 ? `${percent}% of reorder` : "No threshold"}</span></div>
-                    <div className="progress"><span className={item.low ? "red" : "teal"} style={{ width: `${percent}%` }} /></div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No stock movements</strong><p>Post a purchase or production run to build the ledger.</p></div></div>}
-          <Link href="/stock" className="panel-link">Open inventory <ChevronRight size={15} /></Link>
-        </section>
+        {canViewStock ? (
+          <section className="panel stock-panel">
+            <div className="panel-header"><div><p className="eyebrow">INVENTORY HEALTH</p><h2>Stock snapshot</h2></div><Link href="/stock" className="icon-button"><ChevronRight size={17} /></Link></div>
+            {snapshot?.stock.length ? (
+              <div className="stock-list">
+                {snapshot.stock.slice(0, 6).map((item) => {
+                  const closing = Number(item.closingBaseQty ?? 0);
+                  const reorder = Number(item.reorderLevel ?? 0);
+                  const percent = reorder > 0 ? Math.min(100, Math.round((closing / reorder) * 100)) : 100;
+                  return (
+                    <div className="stock-item" key={String(item.id)}>
+                      <div className="stock-line"><span className="stock-name">{String(item.name)}</span><span className={`stock-note ${item.low ? "red" : "teal"}`}>{item.low ? "Below reorder" : "Healthy"}</span></div>
+                      <div className="stock-meta"><span>{formatCount(closing)} {String(item.baseUnit)}</span><span>{reorder > 0 ? `${percent}% of reorder` : "No threshold"}</span></div>
+                      <div className="progress"><span className={item.low ? "red" : "teal"} style={{ width: `${percent}%` }} /></div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No stock movements</strong><p>Post a purchase or production run to build the ledger.</p></div></div>}
+            <Link href="/stock" className="panel-link">Open inventory <ChevronRight size={15} /></Link>
+          </section>
+        ) : null}
       </div>
 
       <div className="lower-grid">
-        <section className="panel production-panel">
-          <div className="panel-header"><div><p className="eyebrow">PRODUCTION · RECENT RUNS</p><h2>Output & variance</h2></div><span className="soft-pill">{snapshot?.production.length ?? 0} runs</span></div>
-          {snapshot?.production.length ? (
-            <div className="activity-list">
-              {snapshot.production.slice(0, 5).map((run) => (
-                <div className="activity-item" key={String(run.id)}>
-                  <span className="activity-icon green"><PackageCheck size={15} /></span>
-                  <div><strong>{String(run.productName)} · {formatCount(Number(run.actualOutputQty))}</strong><span>{formatDate(run.runDate)} · {Number(run.yieldVariancePct).toFixed(1)}% yield variance</span></div>
-                  <span className="activity-amount">{formatCount(Array.isArray(run.flags) ? run.flags.length : 0)} flags</span>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-state"><span className="empty-icon"><Factory size={20} /></span><div><strong>No production runs</strong><p>Post a run to see planned versus actual output.</p></div></div>}
-        </section>
+        {canViewProduction ? (
+          <section className="panel production-panel">
+            <div className="panel-header"><div><p className="eyebrow">PRODUCTION · RECENT RUNS</p><h2>Output & variance</h2></div><span className="soft-pill">{snapshot?.production.length ?? 0} runs</span></div>
+            {snapshot?.production.length ? (
+              <div className="activity-list">
+                {snapshot.production.slice(0, 5).map((run) => (
+                  <div className="activity-item" key={String(run.id)}>
+                    <span className="activity-icon green"><PackageCheck size={15} /></span>
+                    <div><strong>{String(run.productName)} · {formatCount(Number(run.actualOutputQty))}</strong><span>{formatDate(run.runDate)} · {Number(run.yieldVariancePct).toFixed(1)}% yield variance</span></div>
+                    <span className="activity-amount">{formatCount(Array.isArray(run.flags) ? run.flags.length : 0)} flags</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-state"><span className="empty-icon"><Factory size={20} /></span><div><strong>No production runs</strong><p>Post a run to see planned versus actual output.</p></div></div>}
+          </section>
+        ) : null}
 
-        <section className="panel audit-panel">
-          <div className="panel-header"><div><p className="eyebrow">TRACEABILITY</p><h2>Recent activity</h2></div><Link href="/records/audit-logs" className="text-button">Audit trail <ChevronRight size={15} /></Link></div>
-          {snapshot?.audits.length ? (
-            <div className="activity-list">
-              {snapshot.audits.map((audit) => (
-                <div className="activity-item" key={String(audit.id)}>
-                  <span className={`activity-icon ${audit.action === "cancel" ? "amber" : audit.action === "create" ? "green" : "blue"}`}><ShieldCheck size={15} /></span>
-                  <div><strong>{String(audit.action)} · {String(audit.collectionName)}</strong><span>{String(audit.userName)} · {formatDate(audit.at)}</span></div>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-state"><span className="empty-icon"><ShieldCheck size={20} /></span><div><strong>No audit events</strong><p>Mutations will appear here automatically.</p></div></div>}
-        </section>
+        {canViewAudits ? (
+          <section className="panel audit-panel">
+            <div className="panel-header"><div><p className="eyebrow">TRACEABILITY</p><h2>Recent activity</h2></div><Link href="/records/audit-logs" className="text-button">Audit trail <ChevronRight size={15} /></Link></div>
+            {snapshot?.audits.length ? (
+              <div className="activity-list">
+                {snapshot.audits.map((audit) => (
+                  <div className="activity-item" key={String(audit.id)}>
+                    <span className={`activity-icon ${audit.action === "cancel" ? "amber" : audit.action === "create" ? "green" : "blue"}`}><ShieldCheck size={15} /></span>
+                    <div><strong>{String(audit.action)} · {String(audit.collectionName)}</strong><span>{String(audit.userName)} · {formatDate(audit.at)}</span></div>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-state"><span className="empty-icon"><ShieldCheck size={20} /></span><div><strong>No audit events</strong><p>Mutations will appear here automatically.</p></div></div>}
+          </section>
+        ) : null}
       </div>
 
       <div className="quick-strip">

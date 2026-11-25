@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronRight, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/src/lib/client-api";
 import { formatCount, paisaFromRupees } from "@/src/lib/money";
 import {
@@ -16,15 +16,33 @@ type OptionDoc = Record<string, unknown> & { _id: string };
 type LineDraft = Record<string, string>;
 
 const deletable = new Set(["users", "products", "customers", "suppliers", "inventory-items", "bom"]);
+const masterResources = ["products", "customers", "suppliers", "inventory-items", "bom", "price-list"];
 const units = ["g", "kg", "ml", "L", "piece", "packet", "carton"];
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function idValue(value: unknown) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "object") {
+    const doc = value as Record<string, unknown>;
+    return String(doc._id ?? "");
+  }
+  return String(value);
+}
+
 function optionLabel(doc: OptionDoc, key?: string) {
   const value = getNestedValue(doc, key ?? "name") ?? doc.name ?? doc.invoiceNumber ?? doc._id;
+  if (value && typeof value === "object") {
+    const nested = value as Record<string, unknown>;
+    return String(nested.name ?? nested.invoiceNumber ?? nested.sku ?? nested._id ?? doc._id);
+  }
   return String(value);
+}
+
+function lineResource(field: FieldConfig) {
+  return field.optionsResource ?? (field.lineMode === "order" ? "products" : "inventory-items");
 }
 
 function initialValue(field: FieldConfig): unknown {
@@ -32,15 +50,65 @@ function initialValue(field: FieldConfig): unknown {
   if (field.type === "packSize") return { value: "", unit: "g" };
   if (field.type === "json") return field.key === "overheads" ? "[]" : "{}";
   if (field.type === "date") return today();
+  if (field.type === "boolean") return true;
   if (field.type === "select" && field.options?.length) return field.options[0];
   return "";
 }
 
-export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActions }: {
+function blankForm(config: ResourceConfig) {
+  return Object.fromEntries(config.fields.map((field) => [field.key, initialValue(field)]));
+}
+
+function formFromRow(config: ResourceConfig, row: Row) {
+  const form: Record<string, unknown> = {};
+  for (const field of config.fields) {
+    const raw = getNestedValue(row, field.key);
+    if (field.type === "lines") {
+      form[field.key] = Array.isArray(raw) ? raw.map((line) => {
+        const item = line && typeof line === "object" ? line as Record<string, unknown> : {};
+        return {
+          itemId: idValue(item.itemId ?? item.productId),
+          qty: String(item.qty ?? item.qtyPerBatch ?? ""),
+          unit: String(item.unit ?? "g"),
+          rate: item.ratePaisa !== undefined
+            ? (Number(item.ratePaisa) / 100).toFixed(2)
+            : item.unitPricePaisa !== undefined ? (Number(item.unitPricePaisa) / 100).toFixed(2) : "",
+          batchNumber: String(item.batchNumber ?? ""),
+          expiryDate: item.expiryDate ? new Date(String(item.expiryDate)).toISOString().slice(0, 10) : "",
+        };
+      }) : [];
+      continue;
+    }
+    if (field.type === "date") {
+      form[field.key] = raw ? new Date(String(raw)).toISOString().slice(0, 10) : "";
+      continue;
+    }
+    if (field.type === "boolean") {
+      form[field.key] = Boolean(raw);
+      continue;
+    }
+    if (field.type === "packSize") {
+      const pack = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+      form[field.key] = { value: String(pack.value ?? ""), unit: String(pack.unit ?? "g") };
+      continue;
+    }
+    if (field.type === "json") {
+      form[field.key] = typeof raw === "string" ? raw : JSON.stringify(raw ?? (field.key === "overheads" ? [] : {}));
+      continue;
+    }
+    form[field.key] = field.type === "password" ? "" : raw === undefined || raw === null ? "" : idValue(raw);
+  }
+  return form;
+}
+
+export function ResourceWorkspace({ resource, canCreate, canEdit = false, canDelete, allowedActions, workspaceBase = "/records", focusId }: {
   resource: string;
   canCreate: boolean;
+  canEdit?: boolean;
   canDelete: boolean;
   allowedActions: string[];
+  workspaceBase?: string;
+  focusId?: string;
 }) {
   const router = useRouter();
   const config: ResourceConfig | undefined = resourceConfigs[resource];
@@ -52,6 +120,7 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -59,8 +128,8 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
     if (!config) return;
     setLoading(true);
     try {
-      const query = search ? `&q=${encodeURIComponent(search)}` : "";
-      const result = await apiFetch<{ data: Row[]; pagination: { total: number } }>(`/api/${resource}?limit=100${query}`);
+      const query = [search ? `q=${encodeURIComponent(search)}` : "", focusId ? `recordId=${encodeURIComponent(focusId)}` : ""].filter(Boolean).join("&");
+      const result = await apiFetch<{ data: Row[]; pagination: { total: number } }>(`/api/${resource}?limit=100${query ? `&${query}` : ""}`);
       setRows(result.data);
       setTotal(result.pagination.total);
     } catch (caught) {
@@ -68,14 +137,18 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
     } finally {
       setLoading(false);
     }
-  }, [config, resource, search]);
+  }, [config, focusId, resource, search]);
 
   const loadOptions = useCallback(async () => {
     if (!config) return;
-    const resources = Array.from(new Set(config.fields.map((field) => field.optionsResource).filter(Boolean))) as string[];
-    await Promise.all(resources.map(async (name) => {
+    const resources = new Set<string>();
+    for (const field of config.fields) {
+      if (field.optionsResource) resources.add(field.optionsResource);
+      if (field.type === "lines") resources.add(lineResource(field));
+    }
+    await Promise.all(Array.from(resources).map(async (name) => {
       try {
-        const result = await apiFetch<{ data: OptionDoc[] }>(`/api/${name}?limit=100`);
+        const result = await apiFetch<{ data: OptionDoc[] }>(`/api/${name}?limit=200`);
         setOptions((current) => ({ ...current, [name]: result.data }));
       } catch {
         setOptions((current) => ({ ...current, [name]: [] }));
@@ -84,12 +157,29 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
   }, [config]);
 
   useEffect(() => {
-    setForm(config ? Object.fromEntries(config.fields.map((field) => [field.key, initialValue(field)])) : {});
+    setForm(config ? blankForm(config) : {});
     setShowForm(false);
+    setEditingId(null);
     setError("");
     void loadRows();
     void loadOptions();
   }, [config, loadRows, loadOptions]);
+
+  const openCreate = () => {
+    if (!config) return;
+    setForm(blankForm(config));
+    setEditingId(null);
+    setShowForm((current) => !current);
+    setError("");
+  };
+
+  const openEdit = (row: Row) => {
+    if (!config) return;
+    setForm(formFromRow(config, row));
+    setEditingId(String(row._id));
+    setShowForm(true);
+    setError("");
+  };
 
   const submit = async () => {
     if (!config) return;
@@ -97,10 +187,16 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
     setError("");
     try {
       const body = buildBody(config, form);
-      await apiFetch(`/api/${resource}`, { method: "POST", body: JSON.stringify(body) });
-      setMessage(`${config.title.replace(/s$/, "")} created`);
+      if (editingId) {
+        await apiFetch(`/api/${resource}/${editingId}`, { method: "PUT", body: JSON.stringify(body) });
+        setMessage("Record updated");
+      } else {
+        await apiFetch(`/api/${resource}`, { method: "POST", body: JSON.stringify(body) });
+        setMessage(`${config.title.replace(/s$/, "")} created`);
+      }
       setShowForm(false);
-      setForm(Object.fromEntries(config.fields.map((field) => [field.key, initialValue(field)])));
+      setEditingId(null);
+      setForm(blankForm(config));
       await loadRows();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to save record");
@@ -118,6 +214,21 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to disable record");
     }
+  };
+
+  const setActive = async (id: string, isActive: boolean) => {
+    setError("");
+    try {
+      await apiFetch(`/api/${resource}/${id}`, { method: "PUT", body: JSON.stringify({ isActive }) });
+      setMessage(isActive ? "Record enabled" : "Record disabled");
+      await loadRows();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update record");
+    }
+  };
+
+  const clearFocus = () => {
+    router.replace(`${workspaceBase}/${resource}`);
   };
 
   const runAction = async (path: string, id: string, label: string) => {
@@ -145,26 +256,28 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
           <p className="subtitle">{config.description}</p>
         </div>
         <div className="heading-actions">
-          <select className="select-control resource-select" value={resource} onChange={(event) => router.push(`/records/${event.target.value}`)}>
-            {resourceOrder.map((name) => <option key={name} value={name}>{resourceConfigs[name]?.title ?? name}</option>)}
+          <select className="select-control resource-select" value={resource} onChange={(event) => router.push(`${workspaceBase}/${event.target.value}`)}>
+            {(workspaceBase === "/admin/masters" ? masterResources : resourceOrder).filter((name) => resourceConfigs[name]).map((name) => <option key={name} value={name}>{resourceConfigs[name]?.title ?? name}</option>)}
           </select>
-          {!config.readOnly && canCreate ? <button className="primary-button" onClick={() => setShowForm((current) => !current)}><Plus size={17} /> {showForm ? "Close form" : "New record"}</button> : null}
+          {!config.readOnly && canCreate ? <button className="primary-button" onClick={openCreate}><Plus size={17} /> {showForm && !editingId ? "Close form" : "New record"}</button> : null}
         </div>
       </div>
 
       {error ? <div className="inline-error">{error}</div> : null}
       {message ? <div className="inline-success"><Check size={15} /> {message}<button onClick={() => setMessage("")}><X size={14} /></button></div> : null}
+      {focusId ? <div className="inline-success"><Check size={15} /> Showing source record <span className="mono">{focusId.slice(-8)}</span><button onClick={clearFocus}>Show all</button></div> : null}
 
-      {showForm ? (
+      {showForm && (canCreate || canEdit) ? (
         <section className="panel form-panel">
-          <div className="panel-header"><div><p className="eyebrow">NEW ENTRY</p><h2>Add {config.title.toLowerCase()}</h2></div><button className="icon-button" onClick={() => setShowForm(false)}><X size={16} /></button></div>
+          <div className="panel-header"><div><p className="eyebrow">{editingId ? "EDIT RECORD" : "NEW ENTRY"}</p><h2>{editingId ? `Edit ${config.title.toLowerCase()}` : `Add ${config.title.toLowerCase()}`}</h2></div><button className="icon-button" onClick={() => setShowForm(false)}><X size={16} /></button></div>
           <div className="form-grid">
             {config.fields.map((field) => (
               <FieldInput
                 key={field.key}
                 field={field}
                 value={getNestedValue(form, field.key)}
-                options={field.optionsResource ? options[field.optionsResource] ?? [] : undefined}
+                options={field.type === "lines" ? options[lineResource(field)] ?? [] : field.optionsResource ? options[field.optionsResource] ?? [] : undefined}
+                editing={Boolean(editingId)}
                 onChange={(value) => {
                   const next = { ...form };
                   setNestedValue(next, field.key, value);
@@ -175,7 +288,7 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
           </div>
           <div className="form-actions">
             <button className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button>
-            <button className="primary-button" disabled={saving} onClick={submit}>{saving ? "Saving…" : "Save record"}</button>
+            <button className="primary-button" disabled={saving} onClick={() => void submit()}>{saving ? "Saving…" : "Save record"}</button>
           </div>
         </section>
       ) : null}
@@ -197,10 +310,12 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
                   <tr key={String(row._id)}>
                     {config.columns.map((column) => <td key={column.key}>{formatCell(row, column)}</td>)}
                     <td className="row-actions">
+                      {!config.readOnly && canEdit ? <button className="row-action muted" onClick={() => openEdit(row)}><Pencil size={13} /> Edit</button> : null}
                       {config.actions?.filter((action) => allowedActions.includes(action.label)).map((action) => (
                         <button key={action.path} className={`row-action ${action.tone ?? "muted"}`} onClick={() => void runAction(action.path, String(row._id), action.label)}>{action.label}<ChevronRight size={13} /></button>
                       ))}
-                      {deletable.has(resource) && canDelete ? <button className="row-action danger icon-only" onClick={() => void remove(String(row._id))} aria-label="Disable"><Trash2 size={14} /></button> : null}
+                      {canEdit && row.isActive === false ? <button className="row-action" onClick={() => void setActive(String(row._id), true)}><RotateCcw size={13} /> Enable</button> : null}
+                      {deletable.has(resource) && canDelete && row.isActive !== false ? <button className="row-action danger icon-only" onClick={() => void remove(String(row._id))} aria-label="Disable"><Trash2 size={14} /></button> : null}
                     </td>
                   </tr>
                 ))}
@@ -218,10 +333,11 @@ export function ResourceWorkspace({ resource, canCreate, canDelete, allowedActio
   );
 }
 
-function FieldInput({ field, value, options, onChange }: {
+function FieldInput({ field, value, options, editing, onChange }: {
   field: FieldConfig;
   value: unknown;
   options?: OptionDoc[];
+  editing: boolean;
   onChange: (value: unknown) => void;
 }) {
   if (field.type === "lines") {
@@ -244,6 +360,18 @@ function FieldInput({ field, value, options, onChange }: {
   }
 
   const className = field.wide ? "field wide" : "field";
+  if (field.type === "boolean") {
+    return (
+      <div className={className}>
+        <label>{field.label}</label>
+        <select className="select-control" value={value ? "true" : "false"} onChange={(event) => onChange(event.target.value === "true")}>
+          <option value="true">Yes</option>
+          <option value="false">No</option>
+        </select>
+      </div>
+    );
+  }
+
   if (field.type === "select") {
     const valueOptions = field.options ?? options?.map((doc) => doc._id) ?? [];
     return (
@@ -258,6 +386,7 @@ function FieldInput({ field, value, options, onChange }: {
             return <option key={id} value={id}>{label}</option>;
           })}
         </select>
+        {field.helper ? <small>{field.helper}</small> : null}
       </div>
     );
   }
@@ -282,9 +411,10 @@ function FieldInput({ field, value, options, onChange }: {
         step={field.type === "number" && !field.paisa ? "any" : field.type === "number" ? "0.01" : undefined}
         value={String(value ?? "")}
         onChange={(event) => onChange(event.target.value)}
-        required={field.required && field.type !== "password"}
+        required={field.required && !(editing && field.type === "password")}
       />
       {field.paisa ? <small>Amount in rupees</small> : null}
+      {field.helper ? <small>{field.helper}</small> : null}
     </div>
   );
 }
@@ -299,7 +429,7 @@ function LineItemsEditor({ mode, value, options, onChange }: {
   const relevantOptions = mode === "order"
     ? options
     : options.filter((option) => !option.category || option.category !== "finished_good");
-  const labelKey = mode === "order" ? "name" : "name";
+  const defaultUnit = mode === "order" ? "packet" : "g";
 
   const update = (index: number, key: string, nextValue: string) => {
     const rows = [...value];
@@ -308,7 +438,7 @@ function LineItemsEditor({ mode, value, options, onChange }: {
   };
 
   const add = () => {
-    onChange([...value, { itemId: "", qty: "", unit: mode === "order" ? "packet" : "g", rate: "" }]);
+    onChange([...value, { itemId: "", qty: "", unit: defaultUnit, rate: "", batchNumber: "", expiryDate: "" }]);
   };
 
   const removeRow = (index: number) => {
@@ -317,20 +447,26 @@ function LineItemsEditor({ mode, value, options, onChange }: {
 
   return (
     <div className="line-editor">
-      <div className="line-header"><span>{mode === "order" ? "Product" : "Item"}</span><span>Qty</span><span>Unit</span><span>{mode === "inventory" || mode === "order" ? "Rate ₹" : " "}</span><span /></div>
+      <div className={`line-header${mode === "purchase" ? " purchase-line" : ""}`}><span>{mode === "order" ? "Product" : "Item"}</span><span>Qty</span><span>Unit</span><span>{mode === "inventory" || mode === "order" || mode === "purchase" ? "Rate ₹" : " "}</span>{mode === "purchase" ? <><span>Batch no.</span><span>Expiry</span></> : null}<span /></div>
       {value.map((line, index) => (
-        <div className="line-row" key={`${index}-${line.itemId}`}>
+        <div className={`line-row${mode === "purchase" ? " purchase-line" : ""}`} key={`${index}-${line.itemId}`}>
           <select className="select-control" value={line.itemId ?? ""} onChange={(event) => update(index, "itemId", event.target.value)}>
             <option value="">Select…</option>
-            {relevantOptions.map((doc) => <option key={String(doc._id)} value={String(doc._id)}>{optionLabel(doc, labelKey)}</option>)}
+            {relevantOptions.map((doc) => <option key={String(doc._id)} value={String(doc._id)}>{optionLabel(doc, "name")}</option>)}
           </select>
           <input className="text-control" type="number" min="0" step="any" value={line.qty ?? ""} onChange={(event) => update(index, "qty", event.target.value)} placeholder="0" />
-          <select className="select-control" value={line.unit ?? "g"} onChange={(event) => update(index, "unit", event.target.value)}>
+          <select className="select-control" value={line.unit ?? defaultUnit} onChange={(event) => update(index, "unit", event.target.value)}>
             {units.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
           </select>
-          {mode === "inventory" || mode === "order" ? (
+          {mode === "inventory" || mode === "order" || mode === "purchase" ? (
             <input className="text-control" type="number" min="0" step="0.01" value={line.rate ?? ""} onChange={(event) => update(index, "rate", event.target.value)} placeholder="0" />
           ) : <span />}
+          {mode === "purchase" ? (
+            <>
+              <input className="text-control" value={line.batchNumber ?? ""} onChange={(event) => update(index, "batchNumber", event.target.value)} placeholder="Batch" />
+              <input className="text-control" type="date" value={line.expiryDate ?? ""} onChange={(event) => update(index, "expiryDate", event.target.value)} />
+            </>
+          ) : null}
           <button className="icon-button" onClick={() => removeRow(index)} aria-label="Remove line"><X size={14} /></button>
         </div>
       ))}
@@ -344,17 +480,30 @@ function buildBody(config: ResourceConfig, form: Record<string, unknown>) {
   const body: Record<string, unknown> = {};
   for (const field of config.fields) {
     const raw = getNestedValue(form, field.key);
-    if (raw === undefined || raw === "" || (Array.isArray(raw) && !raw.length)) continue;
+    if (raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && !raw.length)) {
+      if (field.nullable && raw !== undefined) setNestedValue(body, field.key, null);
+      continue;
+    }
 
     if (field.type === "lines") {
       const lines = raw as LineDraft[];
       const normalized = lines.map((line) => {
         const qty = Number(line.qty ?? 0);
-        if (field.lineMode === "inventory") {
-          return { itemId: line.itemId, qty, unit: line.unit || "g", ratePaisa: paisaFromRupees(Number(line.rate ?? 0)) };
+        if (field.lineMode === "inventory" || field.lineMode === "purchase") {
+          return {
+            itemId: line.itemId,
+            qty,
+            unit: line.unit || "g",
+            ratePaisa: paisaFromRupees(Number(line.rate ?? 0)),
+            ...(line.batchNumber ? { batchNumber: line.batchNumber } : {}),
+            ...(line.expiryDate ? { expiryDate: new Date(`${line.expiryDate}T00:00:00.000Z`).toISOString() } : {}),
+          };
         }
         if (field.lineMode === "order") {
           return { productId: line.itemId, qty, unitPricePaisa: paisaFromRupees(Number(line.rate ?? 0)) };
+        }
+        if (field.lineMode === "bom") {
+          return { itemId: line.itemId, qtyPerBatch: qty, unit: line.unit || "g" };
         }
         return { itemId: line.itemId, qty, unit: line.unit || "g" };
       });
@@ -363,6 +512,10 @@ function buildBody(config: ResourceConfig, form: Record<string, unknown>) {
     }
     if (field.type === "json") {
       setNestedValue(body, field.key, JSON.parse(String(raw)));
+      continue;
+    }
+    if (field.type === "boolean") {
+      setNestedValue(body, field.key, Boolean(raw));
       continue;
     }
     if (field.type === "number") {

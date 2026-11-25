@@ -17,4 +17,9 @@ describe("ledger balance math", () => {
     const result = calculatePeriodBalance(entries);
     expect(result.closing).toBe(120000);
   });
+
+  it("treats everything up to a to-date as in-period movement when no from-date is supplied", () => {
+    const result = calculatePeriodBalance(entries, undefined, new Date("2026-01-03"));
+    expect(result).toEqual({ opening: 0, incoming: 160000, outgoing: 0, closing: 160000 });
+  });
 });

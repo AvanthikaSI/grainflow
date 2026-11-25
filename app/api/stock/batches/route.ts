@@ -1,0 +1,15 @@
+import { ok, withErrorHandling } from "@/src/lib/api";
+import { connectDB } from "@/src/lib/db";
+import { requireApiAccess } from "@/src/lib/auth-guards";
+import { getBatchStock } from "@/src/lib/ledger";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  return withErrorHandling(async () => {
+    await connectDB();
+    await requireApiAccess("stock-batches.read");
+    return ok(await getBatchStock());
+  });
+}

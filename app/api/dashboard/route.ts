@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return withErrorHandling(async () => {
     await connectDB();
-    await requireApiAccess("dashboard.read");
-    return ok(await getDashboardSnapshot());
+    const user = await requireApiAccess("dashboard.read");
+    return ok(await getDashboardSnapshot(user));
   });
 }

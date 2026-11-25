@@ -1,5 +1,7 @@
 import mongoose, { models, Schema } from "mongoose";
 import { auditPlugin } from "@/src/lib/audit";
+import { gstinPattern, isValidGstin } from "@/src/lib/gstin";
+import { indianStateNames } from "@/src/lib/indian-states";
 
 const timestamps = true;
 const ref = (model: string) => ({ type: Schema.Types.ObjectId, ref: model, required: true });
@@ -19,8 +21,8 @@ userSchema.index({ role: 1, isActive: 1 });
 const customerSchema = new Schema({
   name: { type: String, required: true, trim: true },
   type: { type: String, enum: ["retailer", "distributor"], required: true },
-  gstin: { type: String, uppercase: true, trim: true, default: null, match: /^[0-9A-Z]{15}$/ },
-  state: { type: String, required: true, trim: true },
+  gstin: { type: String, uppercase: true, trim: true, default: null, match: gstinPattern, validate: { validator: (value: unknown) => value == null || value === "" || isValidGstin(value), message: "Invalid GSTIN" } },
+  state: { type: String, required: true, trim: true, enum: indianStateNames },
   address: String,
   phone: String,
   creditLimitPaisa: { type: Number, min: 0 },
@@ -31,8 +33,8 @@ customerSchema.index({ name: 1 });
 
 const supplierSchema = new Schema({
   name: { type: String, required: true, trim: true },
-  gstin: { type: String, uppercase: true, trim: true, match: /^[0-9A-Z]{15}$/ },
-  state: { type: String, required: true, trim: true },
+  gstin: { type: String, uppercase: true, trim: true, match: gstinPattern, validate: { validator: (value: unknown) => value == null || value === "" || isValidGstin(value), message: "Invalid GSTIN" } },
+  state: { type: String, required: true, trim: true, enum: indianStateNames },
   contact: String,
   isActive: { type: Boolean, default: true },
 }, { timestamps });
@@ -93,9 +95,13 @@ const ledgerSchema = new Schema({
   },
   sourceId: { type: Schema.Types.ObjectId, required: true },
   lineKey: String,
+  batchId: { type: Schema.Types.ObjectId, ref: "StockBatch" },
+  batchNumber: { type: String, trim: true },
+  expiryDate: Date,
   createdBy: { type: Schema.Types.ObjectId, ref: "User" },
 }, { timestamps });
 ledgerSchema.index({ itemId: 1, createdAt: -1 });
+ledgerSchema.index({ itemId: 1, batchId: 1, createdAt: 1 });
 ledgerSchema.index({ sourceType: 1, sourceId: 1 });
 ledgerSchema.index({ sourceType: 1, sourceId: 1, lineKey: 1 }, { unique: true, partialFilterExpression: { lineKey: { $type: "string" } } });
 
@@ -109,6 +115,9 @@ const purchaseSchema = new Schema({
     qtyBase: { type: Number, required: true, min: 1 },
     ratePaisa: { type: Number, required: true, min: 0 },
     ratePaisaPerBaseUnit: { type: Number, required: true, min: 0 },
+    batchId: { type: Schema.Types.ObjectId, ref: "StockBatch" },
+    batchNumber: { type: String, trim: true },
+    expiryDate: Date,
   }],
   invoiceRefNumber: { type: String, trim: true },
   purchaseDate: { type: Date, required: true },
@@ -128,6 +137,8 @@ const productionRunSchema = new Schema({
     lines: [{
       itemId: Schema.Types.ObjectId,
       itemName: String,
+      itemKind: { type: String, enum: ["raw_material", "packaging", "finished_good"] },
+      baseUnit: { type: String, enum: ["g", "ml", "piece", "packet"] },
       qtyPerBatch: Number,
       unit: String,
       qtyBase: Number,
@@ -137,6 +148,7 @@ const productionRunSchema = new Schema({
   issuedLines: [{
     itemId: ref("InventoryItem"),
     itemName: String,
+    itemKind: { type: String, enum: ["raw_material", "packaging", "finished_good"] },
     qty: Number,
     unit: String,
     qtyBase: { type: Number, required: true, min: 1 },
@@ -148,6 +160,9 @@ const productionRunSchema = new Schema({
     flagReason: String,
   }],
   actualOutputQty: { type: Number, required: true, min: 1 },
+  outputBatchId: { type: Schema.Types.ObjectId, ref: "StockBatch" },
+  outputBatchNumber: { type: String, trim: true },
+  outputExpiryDate: Date,
   yieldVariancePct: Number,
   wastage: Schema.Types.Mixed,
   variances: Schema.Types.Mixed,
@@ -174,12 +189,15 @@ const orderSchema = new Schema({
   }],
   status: { type: String, enum: ["submitted", "approved", "rejected", "invoiced", "dispatched"], default: "submitted" },
   requestedAt: { type: Date, default: Date.now },
+  clientRequestId: { type: String, trim: true },
+  captureSource: { type: String, enum: ["online", "offline_sync"], default: "online" },
   stockCheckResult: Schema.Types.Mixed,
   rejectionReason: String,
   invoiceId: { type: Schema.Types.ObjectId, ref: "Invoice" },
 }, { timestamps });
 orderSchema.index({ status: 1, requestedAt: -1 });
 orderSchema.index({ customerId: 1, requestedAt: -1 });
+orderSchema.index({ clientRequestId: 1 }, { unique: true, sparse: true });
 
 const invoiceSchema = new Schema({
   orderId: ref("Order"),
@@ -204,6 +222,12 @@ const invoiceSchema = new Schema({
   creditNoteId: { type: Schema.Types.ObjectId, ref: "CreditNote" },
   reversalId: { type: Schema.Types.ObjectId, ref: "ReversalEntry" },
   invoiceDate: { type: Date, default: Date.now },
+  eInvoiceIrn: String,
+  eInvoiceQrPayload: String,
+  eInvoiceAckNumber: String,
+  eInvoiceAckAt: Date,
+  eWayBillNumber: String,
+  eWayBillGeneratedAt: Date,
 }, { timestamps });
 invoiceSchema.index({ customerId: 1, invoiceDate: -1 });
 
@@ -213,6 +237,12 @@ const dispatchSchema = new Schema({
     productId: ref("Product"),
     productName: String,
     qty: { type: Number, required: true, min: 1 },
+    batchAllocations: [{
+      batchId: { type: Schema.Types.ObjectId, ref: "StockBatch" },
+      batchNumber: String,
+      expiryDate: Date,
+      qty: { type: Number, required: true, min: 1 },
+    }],
   }],
   dispatchedAt: { type: Date, default: Date.now },
   status: { type: String, enum: ["active", "cancelled"], default: "active" },
@@ -317,10 +347,37 @@ const settingSchema = new Schema({
   value: Schema.Types.Mixed,
 }, { timestamps });
 
+const stockBatchSchema = new Schema({
+  itemId: ref("InventoryItem"),
+  itemKind: { type: String, enum: ["raw_material", "packaging", "finished_good"], required: true },
+  batchNumber: { type: String, required: true, trim: true },
+  expiryDate: Date,
+  sourceType: { type: String, enum: ["purchase", "production_output", "adjustment"], required: true },
+  sourceId: { type: Schema.Types.ObjectId, required: true },
+  receivedAt: { type: Date, default: Date.now },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User" },
+}, { timestamps });
+stockBatchSchema.index({ itemId: 1, batchNumber: 1 }, { unique: true });
+stockBatchSchema.index({ itemId: 1, expiryDate: 1 });
+
+const visitSchema = new Schema({
+  salesmanId: ref("User"),
+  customerId: ref("Customer"),
+  lat: { type: Number, required: true, min: -90, max: 90 },
+  lng: { type: Number, required: true, min: -180, max: 180 },
+  accuracyMeters: { type: Number, min: 0 },
+  capturedAt: { type: Date, default: Date.now },
+  source: { type: String, enum: ["gps", "manual"], default: "gps" },
+  notes: String,
+}, { timestamps });
+visitSchema.index({ salesmanId: 1, capturedAt: -1 });
+visitSchema.index({ customerId: 1, capturedAt: -1 });
+
 const auditedSchemas = [
   userSchema, customerSchema, supplierSchema, inventoryItemSchema, productSchema, bomSchema,
   ledgerSchema, purchaseSchema, productionRunSchema, orderSchema, invoiceSchema, dispatchSchema,
   paymentSchema, overheadSchema, creditNoteSchema, reversalEntrySchema, priceListEntrySchema, settingSchema,
+  stockBatchSchema, visitSchema,
 ];
 auditedSchemas.forEach((schema) => schema.plugin(auditPlugin));
 
@@ -346,6 +403,8 @@ export const CreditNote = models.CreditNote || mongoose.model("CreditNote", cred
 export const ReversalEntry = models.ReversalEntry || mongoose.model("ReversalEntry", reversalEntrySchema);
 export const PriceListEntry = models.PriceListEntry || mongoose.model("PriceListEntry", priceListEntrySchema);
 export const Setting = models.Setting || mongoose.model("Setting", settingSchema);
+export const StockBatch = models.StockBatch || mongoose.model("StockBatch", stockBatchSchema);
+export const Visit = models.Visit || mongoose.model("Visit", visitSchema);
 
 export const modelMap = {
   users: User,
@@ -368,4 +427,6 @@ export const modelMap = {
   "reversal-entries": ReversalEntry,
   "price-list": PriceListEntry,
   settings: Setting,
+  "stock-batches": StockBatch,
+  visits: Visit,
 } as const;

@@ -1,0 +1,251 @@
+{
+  "factory": {
+    "name": "Grainflow Foods",
+    "ownerName": "Benchmark Owner",
+    "homeState": "Tamil Nadu",
+    "factoryGstin": "33AAPFU0939F1Z2",
+    "lowStockThresholdPct": 20
+  },
+  "defaultPassword": "Grainflow@123",
+  "users": [
+    {
+      "key": "admin",
+      "name": "Benchmark Admin",
+      "email": "admin@grainflow.test",
+      "role": "admin"
+    },
+    {
+      "key": "production",
+      "name": "Benchmark Production Supervisor",
+      "email": "production@grainflow.test",
+      "role": "production"
+    },
+    {
+      "key": "accountant",
+      "name": "Benchmark Accountant",
+      "email": "accountant@grainflow.test",
+      "role": "accountant"
+    },
+    {
+      "key": "owner",
+      "name": "Benchmark Owner",
+      "email": "owner@grainflow.test",
+      "role": "owner"
+    },
+    {
+      "key": "salesman-a",
+      "name": "Salesman A",
+      "email": "sales.a@grainflow.test",
+      "role": "salesman",
+      "territory": "Tamil Nadu",
+      "assignedCustomerKeys": ["retailer-a"]
+    },
+    {
+      "key": "salesman-b",
+      "name": "Salesman B",
+      "email": "sales.b@grainflow.test",
+      "role": "salesman",
+      "territory": "Karnataka",
+      "assignedCustomerKeys": ["distributor-b"]
+    }
+  ],
+  "suppliers": [
+    {
+      "key": "flour-supplier",
+      "name": "Benchmark Flour Supplier",
+      "state": "Tamil Nadu",
+      "contact": "supplier@grainflow.test",
+      "gstin": null
+    }
+  ],
+  "customers": [
+    {
+      "key": "retailer-a",
+      "name": "Retailer A",
+      "type": "retailer",
+      "state": "Tamil Nadu",
+      "address": "Chennai, Tamil Nadu",
+      "phone": "9000000001",
+      "gstin": null
+    },
+    {
+      "key": "distributor-b",
+      "name": "Distributor B",
+      "type": "distributor",
+      "state": "Karnataka",
+      "address": "Bengaluru, Karnataka",
+      "phone": "9000000002",
+      "gstin": null
+    }
+  ],
+  "inventoryItems": [
+    {
+      "key": "flour",
+      "name": "Flour",
+      "category": "raw_material",
+      "baseUnit": "g",
+      "reorderLevel": 20000,
+      "openingQtyBase": 100000,
+      "openingRatePaisaPerBaseUnit": 4
+    },
+    {
+      "key": "oil",
+      "name": "Cooking Oil",
+      "category": "raw_material",
+      "baseUnit": "ml",
+      "reorderLevel": 5000,
+      "openingQtyBase": 30000,
+      "openingRatePaisaPerBaseUnit": 12
+    },
+    {
+      "key": "spice",
+      "name": "Salt and Spice Mix",
+      "category": "raw_material",
+      "baseUnit": "g",
+      "reorderLevel": 1000,
+      "openingQtyBase": 5000,
+      "openingRatePaisaPerBaseUnit": 20
+    },
+    {
+      "key": "pouch",
+      "name": "200 g Pouch",
+      "category": "packaging",
+      "baseUnit": "piece",
+      "unitsPerCarton": 100,
+      "reorderLevel": 100,
+      "openingQtyBase": 500,
+      "openingRatePaisaPerBaseUnit": 200
+    },
+    {
+      "key": "carton",
+      "name": "Shipping Carton",
+      "category": "packaging",
+      "baseUnit": "packet",
+      "unitsPerCarton": 20,
+      "reorderLevel": 5,
+      "openingQtyBase": 600,
+      "openingRatePaisaPerBaseUnit": 75
+    }
+  ],
+  "products": [
+    {
+      "key": "murukku-200g",
+      "name": "Murukku 200 g",
+      "sku": "MUR-200",
+      "packSize": { "value": 200, "unit": "g" },
+      "cartonSize": 20,
+      "hsnCode": "1905",
+      "gstRate": 5,
+      "sellingPricePaisa": 5000,
+      "openingQtyBase": 50,
+      "openingRatePaisaPerBaseUnit": 2500
+    }
+  ],
+  "bom": {
+    "productKey": "murukku-200g",
+    "batchExpectedOutputQty": 200,
+    "tolerancePct": 3,
+    "version": 1,
+    "effectiveFrom": "2020-01-01T00:00:00.000Z",
+    "lines": [
+      { "itemKey": "flour", "qtyPerBatch": 40, "unit": "kg" },
+      { "itemKey": "oil", "qtyPerBatch": 10, "unit": "L" },
+      { "itemKey": "spice", "qtyPerBatch": 1.2, "unit": "kg" },
+      { "itemKey": "pouch", "qtyPerBatch": 200, "unit": "piece" },
+      { "itemKey": "carton", "qtyPerBatch": 10, "unit": "carton" }
+    ]
+  },
+  "benchmark": {
+    "purchase": {
+      "supplierKey": "flour-supplier",
+      "invoiceRefNumber": "BENCH-PUR-001",
+      "lines": [
+        { "itemKey": "flour", "qty": 60, "unit": "kg", "ratePaisa": 4500 }
+      ]
+    },
+    "production": {
+      "productKey": "murukku-200g",
+      "issuedLines": [
+        { "itemKey": "flour", "qty": 40, "unit": "kg" },
+        { "itemKey": "oil", "qty": 10.5, "unit": "L" },
+        { "itemKey": "spice", "qty": 1.2, "unit": "kg" },
+        { "itemKey": "pouch", "qty": 194, "unit": "piece" },
+        { "itemKey": "carton", "qty": 9, "unit": "carton" }
+      ],
+      "actualOutputQty": 188,
+      "wastage": {
+        "pouchesDamaged": 6,
+        "cartonsUsed": 9
+      }
+    },
+    "orders": [
+      {
+        "key": "retailer-a-order",
+        "customerKey": "retailer-a",
+        "userKey": "salesman-a",
+        "qty": 150,
+        "expected": {
+          "approve": true,
+          "dispatch": true,
+          "taxableValuePaisa": 750000,
+          "cgstPaisa": 18750,
+          "sgstPaisa": 18750,
+          "igstPaisa": 0,
+          "totalPaisa": 787500
+        }
+      },
+      {
+        "key": "distributor-b-order",
+        "customerKey": "distributor-b",
+        "userKey": "salesman-b",
+        "qty": 120,
+        "expected": {
+          "approve": false,
+          "shortageBaseQty": 32,
+          "taxableValuePaisa": 600000,
+          "igstPaisa": 30000,
+          "totalPaisa": 630000
+        }
+      }
+    ],
+    "payment": {
+      "orderKey": "retailer-a-order",
+      "amountPaisa": 400000,
+      "method": "bank_transfer",
+      "reference": "BENCH-PAY-001",
+      "expectedOutstandingPaisa": 387500
+    },
+    "overheads": [
+      { "type": "labour", "amountPaisa": 120000 },
+      { "type": "gas", "amountPaisa": 60000 }
+    ],
+    "expected": {
+      "finishedGoodsAfterRun": 238,
+      "finishedGoodsAfterDispatch": 88,
+      "yieldVariancePct": -6,
+      "oilVariancePct": 5,
+      "pouchVariancePct": -3,
+      "materialCostPaisa": 362300,
+      "totalCostPaisa": 542300,
+      "costPerPacketPaisa": 2885,
+      "marginPaisa": 2115,
+      "salesReport": {
+        "invoices": 1,
+        "taxableValuePaisa": 750000,
+        "taxPaisa": 37500,
+        "totalPaisa": 787500
+      },
+      "purchaseReportValuePaisa": 270000,
+      "collectionsPaisa": 400000,
+      "outstandingPaisa": 387500,
+      "balances": [
+        { "itemKey": "flour", "closingBaseQty": 120000 },
+        { "itemKey": "oil", "closingBaseQty": 19500 },
+        { "itemKey": "spice", "closingBaseQty": 3800 },
+        { "itemKey": "pouch", "closingBaseQty": 306 },
+        { "itemKey": "carton", "closingBaseQty": 420 },
+        { "productKey": "murukku-200g", "closingBaseQty": 88 }
+      ]
+    }
+  }
+}

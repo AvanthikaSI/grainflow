@@ -22,7 +22,7 @@ export async function upsertSettings(values: Record<string, unknown>) {
   const writes = Object.entries(values).map(([key, value]) => Setting.findOneAndUpdate(
     { key },
     { $set: { value } },
-    { upsert: true, new: true, runValidators: true },
+    { upsert: true, returnDocument: "after", runValidators: true },
   ));
   await Promise.all(writes);
   return getSettings();

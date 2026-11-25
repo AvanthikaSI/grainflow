@@ -1,6 +1,6 @@
 import type { Role } from "@/src/lib/rbac";
 
-export type NavIcon = "overview" | "orders" | "production" | "stock" | "customers" | "invoices" | "payments" | "users" | "settings" | "audit" | "products" | "purchases" | "bom" | "overheads";
+export type NavIcon = "overview" | "orders" | "production" | "stock" | "customers" | "invoices" | "payments" | "users" | "settings" | "audit" | "products" | "purchases" | "bom" | "overheads" | "reports" | "visits" | "planning";
 
 export type NavItem = { href: string; label: string; icon: NavIcon; badgeKey?: "orders" | "production" };
 
@@ -15,6 +15,7 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
       { label: "SALES", items: [
         { href: "/salesman", label: "Today", icon: "overview" },
         { href: "/records/orders", label: "My orders", icon: "orders", badgeKey: "orders" },
+        { href: "/records/visits", label: "Visit log", icon: "visits" },
         { href: "/records/customers", label: "Customers", icon: "customers" },
         { href: "/records/products", label: "Products", icon: "products" },
       ] },
@@ -25,6 +26,7 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
     mobile: [
       { href: "/salesman", label: "Today", icon: "overview" },
       { href: "/records/orders", label: "Orders", icon: "orders" },
+      { href: "/records/visits", label: "Visits", icon: "visits" },
       { href: "/records/customers", label: "Customers", icon: "customers" },
       { href: "/records/products", label: "Products", icon: "products" },
     ],
@@ -36,14 +38,19 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
         { href: "/admin", label: "Overview", icon: "overview" },
         { href: "/records/orders", label: "Orders", icon: "orders", badgeKey: "orders" },
         { href: "/records/production-runs", label: "Production", icon: "production", badgeKey: "production" },
+        { href: "/planning", label: "Planning & alerts", icon: "planning" },
+        { href: "/costing", label: "Costing", icon: "overheads" },
         { href: "/stock", label: "Inventory", icon: "stock" },
       ] },
       { label: "MANAGE", items: [
+        { href: "/admin/masters", label: "Master data", icon: "products" },
+        { href: "/records/purchases", label: "Purchases", icon: "purchases" },
         { href: "/records/products", label: "Products", icon: "products" },
         { href: "/records/customers", label: "Customers", icon: "customers" },
         { href: "/records/users", label: "Users", icon: "users" },
         { href: "/records/invoices", label: "Invoices", icon: "invoices" },
         { href: "/records/payments", label: "Payments", icon: "payments" },
+        { href: "/accountant/reports", label: "Reports", icon: "reports" },
         { href: "/settings", label: "Settings", icon: "settings" },
       ] },
     ],
@@ -51,6 +58,7 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
       { href: "/admin", label: "Overview", icon: "overview" },
       { href: "/records/orders", label: "Orders", icon: "orders" },
       { href: "/records/production-runs", label: "Production", icon: "production" },
+      { href: "/planning", label: "Planning", icon: "planning" },
       { href: "/stock", label: "Stock", icon: "stock" },
     ],
   },
@@ -60,6 +68,8 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
       { label: "FLOOR", items: [
         { href: "/production", label: "Today", icon: "overview" },
         { href: "/records/production-runs", label: "Production runs", icon: "production", badgeKey: "production" },
+        { href: "/planning", label: "Planning & alerts", icon: "planning" },
+        { href: "/costing", label: "Costing", icon: "overheads" },
         { href: "/records/purchases", label: "Purchases", icon: "purchases" },
         { href: "/stock", label: "Inventory", icon: "stock" },
       ] },
@@ -72,6 +82,7 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
     mobile: [
       { href: "/production", label: "Today", icon: "overview" },
       { href: "/records/production-runs", label: "Runs", icon: "production" },
+      { href: "/planning", label: "Planning", icon: "planning" },
       { href: "/records/purchases", label: "Purchases", icon: "purchases" },
       { href: "/stock", label: "Stock", icon: "stock" },
     ],
@@ -87,6 +98,9 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
         { href: "/records/orders", label: "Orders", icon: "orders" },
       ] },
       { label: "CONTROL", items: [
+        { href: "/accountant/reports", label: "Reports", icon: "reports" },
+        { href: "/planning", label: "Planning & alerts", icon: "planning" },
+        { href: "/costing", label: "Costing", icon: "overheads" },
         { href: "/stock", label: "Stock valuation", icon: "stock" },
         { href: "/records/audit-logs", label: "Audit trail", icon: "audit" },
       ] },
@@ -95,6 +109,7 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
       { href: "/accountant", label: "Overview", icon: "overview" },
       { href: "/records/invoices", label: "Invoices", icon: "invoices" },
       { href: "/records/payments", label: "Payments", icon: "payments" },
+      { href: "/accountant/reports", label: "Reports", icon: "reports" },
       { href: "/stock", label: "Stock", icon: "stock" },
     ],
   },
@@ -106,11 +121,14 @@ export const roleNavigation: Record<Role, RoleNavigation> = {
         { href: "/", label: "Full dashboard", icon: "overview" },
         { href: "/records/orders", label: "Orders", icon: "orders" },
         { href: "/records/production-runs", label: "Production", icon: "production", badgeKey: "production" },
+        { href: "/planning", label: "Planning & alerts", icon: "planning" },
+        { href: "/costing", label: "Costing", icon: "overheads" },
         { href: "/stock", label: "Inventory", icon: "stock" },
       ] },
       { label: "GOVERNANCE", items: [
         { href: "/records/invoices", label: "Invoices", icon: "invoices" },
         { href: "/records/payments", label: "Payments", icon: "payments" },
+        { href: "/accountant/reports", label: "Reports", icon: "reports" },
         { href: "/records/users", label: "Users", icon: "users" },
         { href: "/records/audit-logs", label: "Audit trail", icon: "audit" },
         { href: "/settings", label: "Settings", icon: "settings" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateCostPerPacket, recomputeWeightedAverageCost } from "@/src/lib/costing";
+import { calculateCostPerPacket, calculateMarginPaisa, recomputeWeightedAverageCost } from "@/src/lib/costing";
 
 describe("weighted-average cost and cost per packet", () => {
   it("recomputes WAC after purchases", () => {
@@ -21,5 +21,11 @@ describe("weighted-average cost and cost per packet", () => {
 
   it("calculates cost per packet from material and direct overheads", () => {
     expect(calculateCostPerPacket(90000, 180000, 188)).toBe(1436);
+  });
+
+  it("calculates absolute margin from selling price and cost per packet", () => {
+    const costPerPacket = calculateCostPerPacket(90000, 180000, 188);
+    expect(calculateMarginPaisa(2000, costPerPacket)).toBe(564);
+    expect(calculateMarginPaisa(1400, costPerPacket)).toBe(-36);
   });
 });

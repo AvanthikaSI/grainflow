@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Boxes, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/src/lib/client-api";
@@ -11,6 +12,7 @@ type SummaryRow = {
   name: string;
   itemKind: string;
   baseUnit: string;
+  openingBaseQty: number;
   incomingBaseQty: number;
   outgoingBaseQty: number;
   closingBaseQty: number;
@@ -27,18 +29,65 @@ type LedgerRow = {
   ratePaisaPerBaseUnit: number;
   sourceType: string;
   sourceId: string;
+  batchNumber?: string;
+  expiryDate?: string;
   createdAt: string;
 };
 
-const sourceTypes = ["opening_balance", "purchase", "production_issue", "production_output", "dispatch", "dispatch_return", "adjustment", "reversal"];
+type BatchRow = {
+  batchId: string;
+  itemId: string;
+  itemName: string;
+  itemKind: string;
+  baseUnit: string;
+  batchNumber: string;
+  expiryDate: string | null;
+  receivedAt: string;
+  incomingBaseQty: number;
+  outgoingBaseQty: number;
+  remainingBaseQty: number;
+  daysToExpiry: number | null;
+  expired: boolean;
+};
 
-export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
+const sourceTypes = ["opening_balance", "purchase", "production_issue", "production_output", "dispatch", "dispatch_return", "adjustment", "reversal"];
+const stockTabs = [
+  { key: "raw_material", label: "Raw materials" },
+  { key: "packaging", label: "Packaging" },
+  { key: "finished_good", label: "Finished goods" },
+] as const;
+
+type StockTab = (typeof stockTabs)[number]["key"];
+
+function sourceHref(row: LedgerRow) {
+  const id = encodeURIComponent(row.sourceId);
+  if (row.sourceType === "purchase") return { href: `/records/purchases?record=${id}`, label: "Purchase" };
+  if (row.sourceType === "production_issue" || row.sourceType === "production_output") {
+    return { href: `/records/production-runs?record=${id}`, label: "Production run" };
+  }
+  if (row.sourceType === "dispatch" || row.sourceType === "dispatch_return") {
+    return { href: `/records/invoices?record=${id}`, label: "Invoice" };
+  }
+  if (row.sourceType === "reversal") {
+    return { href: `/records/production-runs?record=${id}`, label: "Production reversal" };
+  }
+  return null;
+}
+
+export function StockWorkspace({ canReconcile, initialFilters }: {
+  canReconcile: boolean;
+  initialFilters?: { itemId?: string; sourceType?: string; sourceId?: string; entryId?: string };
+}) {
   const [summary, setSummary] = useState<SummaryRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [itemId, setItemId] = useState("");
-  const [sourceType, setSourceType] = useState("");
+  const [batches, setBatches] = useState<BatchRow[]>([]);
+  const [itemId, setItemId] = useState(initialFilters?.itemId ?? "");
+  const [sourceType, setSourceType] = useState(initialFilters?.sourceType ?? "");
+  const [sourceId, setSourceId] = useState(initialFilters?.sourceId ?? "");
+  const [entryId, setEntryId] = useState(initialFilters?.entryId ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [tab, setTab] = useState<StockTab>("raw_material");
   const [balance, setBalance] = useState<{ incoming: number; outgoing: number; closing: number } | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -48,28 +97,49 @@ export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
     setLoading(true);
     setError("");
     try {
-      const query = new URLSearchParams();
-      if (itemId) query.set("itemId", itemId);
-      if (sourceType) query.set("sourceType", sourceType);
-      if (from) query.set("from", new Date(from).toISOString());
-      if (to) query.set("to", new Date(to).toISOString());
-      const [summaryResult, ledgerResult] = await Promise.all([
-        apiFetch<SummaryRow[]>("/api/stock/summary"),
-        apiFetch<{ data: LedgerRow[]; balance: typeof balance }>(`/api/stock/ledger?${query.toString()}`),
+      const period = new URLSearchParams();
+      if (from) {
+        const start = new Date(from);
+        start.setHours(0, 0, 0, 0);
+        period.set("from", start.toISOString());
+      }
+      if (to) {
+        const end = new Date(to);
+        end.setHours(23, 59, 59, 999);
+        period.set("to", end.toISOString());
+      }
+      const ledgerQuery = new URLSearchParams(period);
+      if (itemId) ledgerQuery.set("itemId", itemId);
+      if (sourceType) ledgerQuery.set("sourceType", sourceType);
+      if (sourceId) ledgerQuery.set("sourceId", sourceId);
+      if (entryId) ledgerQuery.set("entryId", entryId);
+
+      const [summaryResult, ledgerResult, batchResult] = await Promise.all([
+        apiFetch<SummaryRow[]>(`/api/stock/summary${period.toString() ? `?${period.toString()}` : ""}`),
+        apiFetch<{ data: LedgerRow[]; balance: typeof balance }>(`/api/stock/ledger?${ledgerQuery.toString()}`),
+        apiFetch<BatchRow[]>("/api/stock/batches"),
       ]);
       setSummary(summaryResult);
       setLedger(ledgerResult.data);
+      setBatches(batchResult);
       setBalance(ledgerResult.balance);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load stock data");
     } finally {
       setLoading(false);
     }
-  }, [from, itemId, sourceType, to]);
+  }, [entryId, from, itemId, sourceId, sourceType, to]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setItemId(initialFilters?.itemId ?? "");
+    setSourceType(initialFilters?.sourceType ?? "");
+    setSourceId(initialFilters?.sourceId ?? "");
+    setEntryId(initialFilters?.entryId ?? "");
+  }, [initialFilters?.entryId, initialFilters?.itemId, initialFilters?.sourceId, initialFilters?.sourceType]);
 
   const reconcile = async () => {
     setError("");
@@ -80,6 +150,13 @@ export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
       setError(caught instanceof Error ? caught.message : "Reconciliation failed");
     }
   };
+
+  const clearSourceFilter = () => {
+    setSourceId("");
+    setEntryId("");
+  };
+
+  const visibleSummary = summary.filter((row) => row.itemKind === tab);
 
   return (
     <main className="page-wrap">
@@ -97,24 +174,45 @@ export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
 
       {error ? <div className="inline-error">{error}</div> : null}
       {message ? <div className="inline-success"><Check size={15} /> {message}</div> : null}
+      {sourceId || entryId ? (
+        <div className="inline-success">
+          <Check size={15} /> Showing ledger movements for source <span className="mono">{sourceId ? sourceId.slice(-8) : entryId?.slice(-8)}</span>
+          <button onClick={clearSourceFilter}>Clear source filter</button>
+        </div>
+      ) : null}
 
       <div className="stock-overview-grid">
-        <div className="panel summary-tile"><span className="eyebrow">INCOMING</span><strong>{formatCount(summary.reduce((total, row) => total + row.incomingBaseQty, 0))}</strong><small>Base units received</small></div>
-        <div className="panel summary-tile"><span className="eyebrow">OUTGOING</span><strong>{formatCount(summary.reduce((total, row) => total + row.outgoingBaseQty, 0))}</strong><small>Base units issued</small></div>
+        <div className="panel summary-tile"><span className="eyebrow">INCOMING</span><strong>{formatCount(summary.reduce((total, row) => total + row.incomingBaseQty, 0))}</strong><small>Base units received in this period</small></div>
+        <div className="panel summary-tile"><span className="eyebrow">OUTGOING</span><strong>{formatCount(summary.reduce((total, row) => total + row.outgoingBaseQty, 0))}</strong><small>Base units issued in this period</small></div>
         <div className="panel summary-tile"><span className="eyebrow">LOW STOCK</span><strong>{formatCount(summary.filter((row) => row.low).length)}</strong><small>Items below reorder level</small></div>
       </div>
 
       <section className="panel table-panel">
-        <div className="table-toolbar"><div><p className="eyebrow">CURRENT BALANCES</p><h2>Stock summary</h2></div></div>
-        {summary.length ? (
+        <div className="table-toolbar">
+          <div><p className="eyebrow">CURRENT BALANCES</p><h2>Stock summary</h2></div>
+          <div className="filter-row">
+            <input className="text-control" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Period from" />
+            <input className="text-control" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Period to" />
+          </div>
+        </div>
+        <div className="stock-tabs">
+          {stockTabs.map((stockTab) => (
+            <button key={stockTab.key} className={`stock-tab ${tab === stockTab.key ? "active" : ""}`} onClick={() => setTab(stockTab.key)}>
+              {stockTab.label}
+              <span>{summary.filter((row) => row.itemKind === stockTab.key).length}</span>
+            </button>
+          ))}
+        </div>
+        {visibleSummary.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>ITEM</th><th>TYPE</th><th>IN</th><th>OUT</th><th>CLOSING</th><th>REORDER</th><th /></tr></thead>
+              <thead><tr><th>ITEM</th><th>TYPE</th><th>OPENING</th><th>IN</th><th>OUT</th><th>CLOSING</th><th>REORDER</th><th /></tr></thead>
               <tbody>
-                {summary.map((row) => (
+                {visibleSummary.map((row) => (
                   <tr key={row.itemId}>
                     <td><strong>{row.name}</strong><small>{row.itemId.slice(-8)}</small></td>
                     <td className="capitalize">{row.itemKind.replaceAll("_", " ")}</td>
+                    <td>{formatCount(row.openingBaseQty)}</td>
                     <td>{formatCount(row.incomingBaseQty)}</td>
                     <td>{formatCount(row.outgoingBaseQty)}</td>
                     <td><strong>{formatCount(row.closingBaseQty)} {row.baseUnit}</strong></td>
@@ -125,7 +223,35 @@ export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No ledger entries</strong><p>Post a purchase or production run to create balances.</p></div></div>}
+        ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No {stockTabs.find((stockTab) => stockTab.key === tab)?.label.toLowerCase()} entries</strong><p>Post a purchase, production output or dispatch to build this section.</p></div></div>}
+      </section>
+
+      <section className="panel table-panel">
+        <div className="table-toolbar">
+          <div><p className="eyebrow">BATCH &amp; EXPIRY</p><h2>Stock by batch</h2></div>
+          <span className="soft-pill">{batches.filter((batch) => batch.remainingBaseQty > 0).length} batches with stock</span>
+        </div>
+        {batches.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>ITEM</th><th>BATCH</th><th>EXPIRY</th><th>RECEIVED</th><th>IN</th><th>OUT</th><th>REMAINING</th><th>STATUS</th></tr></thead>
+              <tbody>
+                {batches.map((batch) => (
+                  <tr key={batch.batchId} className={batch.expired && batch.remainingBaseQty > 0 ? "flagged-row" : ""}>
+                    <td><strong>{batch.itemName}</strong><small>{batch.itemKind.replaceAll("_", " ")}</small></td>
+                    <td className="mono">{batch.batchNumber}</td>
+                    <td>{batch.expiryDate ? formatDate(batch.expiryDate) : "—"}{batch.daysToExpiry !== null ? <small>{batch.daysToExpiry < 0 ? `${Math.abs(batch.daysToExpiry)} days overdue` : `${batch.daysToExpiry} days left`}</small> : null}</td>
+                    <td>{formatDate(batch.receivedAt)}</td>
+                    <td>{formatCount(batch.incomingBaseQty)}</td>
+                    <td>{formatCount(batch.outgoingBaseQty)}</td>
+                    <td><strong>{formatCount(batch.remainingBaseQty)} {batch.baseUnit}</strong></td>
+                    <td>{batch.expired && batch.remainingBaseQty > 0 ? <span className="status-pill bad"><i />Expired</span> : batch.remainingBaseQty > 0 ? <span className="status-pill good"><i />Available</span> : <span className="status-pill"><i />Consumed</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No batch-tracked stock</strong><p>Add a batch number and expiry date when posting a purchase or production output.</p></div></div>}
       </section>
 
       <section className="panel table-panel">
@@ -148,19 +274,27 @@ export function StockWorkspace({ canReconcile }: { canReconcile: boolean }) {
         {loading ? <div className="loading-state">Loading ledger…</div> : ledger.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>DATE</th><th>ITEM</th><th>DIRECTION</th><th>QUANTITY</th><th>RATE</th><th>SOURCE</th><th>REFERENCE</th></tr></thead>
+              <thead><tr><th>DATE</th><th>ITEM</th><th>BATCH</th><th>DIRECTION</th><th>QUANTITY</th><th>RATE</th><th>SOURCE</th><th>REFERENCE</th></tr></thead>
               <tbody>
-                {ledger.map((row) => (
-                  <tr key={row._id}>
-                    <td>{formatDate(row.createdAt)}</td>
-                    <td>{summary.find((item) => item.itemId === row.itemId)?.name ?? row.itemId.slice(-8)}</td>
-                    <td><span className={`direction ${row.direction}`}>{row.direction === "in" ? "In" : "Out"}</span></td>
-                    <td>{formatCount(row.qtyBase)}</td>
-                    <td>{row.ratePaisaPerBaseUnit ? `₹${(row.ratePaisaPerBaseUnit / 100).toFixed(2)}` : "—"}</td>
-                    <td className="capitalize">{row.sourceType.replaceAll("_", " ")}</td>
-                    <td><span className="mono">{row.sourceId.slice(-8)}</span></td>
-                  </tr>
-                ))}
+                {ledger.map((row) => {
+                  const source = sourceHref(row);
+                  return (
+                    <tr key={row._id}>
+                      <td>{formatDate(row.createdAt)}</td>
+                      <td>{summary.find((item) => item.itemId === row.itemId)?.name ?? row.itemId.slice(-8)}</td>
+                      <td>{row.batchNumber ? <span className="mono">{row.batchNumber}{row.expiryDate ? <small>Exp {formatDate(row.expiryDate)}</small> : null}</span> : "—"}</td>
+                      <td><span className={`direction ${row.direction}`}>{row.direction === "in" ? "In" : "Out"}</span></td>
+                      <td>{formatCount(row.qtyBase)}</td>
+                      <td>{row.ratePaisaPerBaseUnit ? `₹${(row.ratePaisaPerBaseUnit / 100).toFixed(2)}` : "—"}</td>
+                      <td className="capitalize">{row.sourceType.replaceAll("_", " ")}</td>
+                      <td>
+                        {source ? (
+                          <Link className="source-link mono" href={source.href} title={`Open ${source.label}`}>{row.sourceId.slice(-8)}</Link>
+                        ) : <span className="mono muted">{row.sourceId.slice(-8)}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

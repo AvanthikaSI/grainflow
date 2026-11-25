@@ -7,6 +7,7 @@ import { requireApiAccess } from "@/src/lib/auth-guards";
 import { modelMap } from "@/src/models";
 import { patchSchemas } from "@/src/lib/validation";
 import { hashPassword } from "@/src/lib/password";
+import { updateOverhead } from "@/src/services/costing.service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,10 +33,34 @@ export async function GET(_: NextRequest, { params }: { params: { resource: stri
   return withErrorHandling(async () => {
     await connectDB();
     const resource = resolve(params.resource);
-    await requireApiAccess(`${resource}.read`);
+    const actor = await requireApiAccess(`${resource}.read`);
     validId(params.id);
     const data = await modelMap[resource].findById(params.id).lean();
     if (!data) throw new AppError(404, "Document not found");
+
+    if (actor.role === "salesman") {
+      if (resource === "orders" && String((data as { salesmanId?: unknown }).salesmanId) !== actor.id) {
+        throw new AppError(403, "You can only view your own orders");
+      }
+      if (resource === "visits" && String((data as { salesmanId?: unknown }).salesmanId) !== actor.id) {
+        throw new AppError(403, "You can only view your own visits");
+      }
+      if (resource === "invoices") {
+        const orderId = (data as { orderId?: unknown }).orderId;
+        const order = orderId
+          ? await modelMap.orders.findById(String(orderId)).select("salesmanId").lean() as { salesmanId?: unknown } | null
+          : null;
+        if (!order || String(order.salesmanId) !== actor.id) throw new AppError(403, "You can only view your own invoices");
+      }
+      if (resource === "customers") {
+        const user = await modelMap.users.findById(actor.id).select("assignedCustomers").lean() as { assignedCustomers?: unknown[] } | null;
+        const assigned = (user?.assignedCustomers ?? []).map(String);
+        if (assigned.length && !assigned.includes(String((data as { _id?: unknown })._id))) {
+          throw new AppError(403, "This customer is not assigned to you");
+        }
+      }
+    }
+
     return ok(sanitize(resource, data));
   });
 }
@@ -55,11 +80,13 @@ export async function PUT(request: NextRequest, { params }: { params: { resource
       const { password, ...profile } = body;
       body = { ...profile, passwordHash: await hashPassword(password) };
     }
-    const data = await withActor(actor.id, () => modelMap[resource].findByIdAndUpdate(
-      params.id,
-      body,
-      { new: true, runValidators: true },
-    ).lean());
+    const data = resource === "overheads"
+      ? await withActor(actor.id, () => updateOverhead(params.id, body as never, actor.id))
+      : await withActor(actor.id, () => modelMap[resource].findByIdAndUpdate(
+        params.id,
+        body,
+        { returnDocument: "after", runValidators: true },
+      ).lean());
     if (!data) throw new AppError(404, "Document not found");
     return ok(sanitize(resource, data));
   });
@@ -77,7 +104,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { resou
     const data = await withActor(actor.id, () => modelMap[resource].findByIdAndUpdate(
       params.id,
       { $set: { isActive: false } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean());
     if (!data) throw new AppError(404, "Document not found");
     return ok(sanitize(resource, data));

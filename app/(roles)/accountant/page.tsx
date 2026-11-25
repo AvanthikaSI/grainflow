@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 export default async function AccountantPage() {
   const user = await getSessionUser();
-  return <RoleHome role="accountant" userName={user?.name ?? roleLabels.accountant} />;
+  return <RoleHome role="accountant" userName={user?.name ?? roleLabels.accountant} userId={user?.id ?? ""} />;
 }

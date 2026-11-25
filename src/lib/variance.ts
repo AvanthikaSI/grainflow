@@ -1,5 +1,6 @@
 export type VarianceLine = {
   itemId: string;
+  label?: string;
   plannedQtyBase: number;
   actualQtyBase: number;
 };
@@ -34,7 +35,7 @@ export function computeRunVariance(input: {
     const value = variancePct(line.actualQtyBase, line.plannedQtyBase);
     const flagged = Math.abs(value) > tolerance;
     const flagReason = flagged ? `consumption ${formatVariance(value)}` : undefined;
-    if (flagged) flags.push(`${line.itemId}: ${flagReason}`);
+    if (flagged) flags.push(`${line.label ?? line.itemId}: ${flagReason}`);
     return { ...line, variancePct: value, flagged, flagReason };
   });
 

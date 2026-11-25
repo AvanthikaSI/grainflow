@@ -5,13 +5,15 @@ import { connectDB } from "@/src/lib/db";
 import { getClosingBalance, postStockMovement } from "@/src/lib/ledger";
 import { withTransaction } from "@/src/lib/transactions";
 import { convertToBaseUnit, getConversionFactor, type Unit, type UnitDefinition } from "@/src/lib/units";
-import { InventoryItem, Purchase, Supplier } from "@/src/models";
+import { InventoryItem, Purchase, StockBatch, Supplier } from "@/src/models";
 
 export type PurchaseLineInput = {
   itemId: string;
   qty: number;
   unit: Unit;
   ratePaisa: number;
+  batchNumber?: string;
+  expiryDate?: Date;
 };
 
 export async function createPurchase(input: {
@@ -39,6 +41,26 @@ export async function createPurchase(input: {
       const definition: UnitDefinition = { baseUnit: item.baseUnit, cartonSize: item.unitsPerCarton };
       const qtyBase = convertToBaseUnit(line.qty, line.unit, definition);
       const ratePaisaPerBaseUnit = Math.round(line.ratePaisa / getConversionFactor(line.unit, definition));
+      const batchNumber = line.batchNumber?.trim() || undefined;
+      if (line.expiryDate && !batchNumber) throw new AppError(400, `Batch number is required when an expiry date is provided for ${item.name}`);
+      if (line.expiryDate && Number.isNaN(line.expiryDate.getTime())) throw new AppError(400, `Invalid expiry date for ${item.name}`);
+      let batchId: Types.ObjectId | undefined;
+      if (input.status !== "draft" && batchNumber) {
+        const existing = await StockBatch.findOne({ itemId: item._id, batchNumber }).session(session).lean();
+        if (existing) throw new AppError(409, `Batch ${batchNumber} already exists for ${item.name}`);
+        batchId = new Types.ObjectId();
+        await StockBatch.create([{
+          _id: batchId,
+          itemId: item._id,
+          itemKind: item.category,
+          batchNumber,
+          expiryDate: line.expiryDate,
+          sourceType: "purchase",
+          sourceId: purchaseId,
+          receivedAt: input.purchaseDate,
+          createdBy: actorId ? new Types.ObjectId(actorId) : undefined,
+        }], { session });
+      }
 
       if (input.status !== "draft") {
         const balance = await getClosingBalance(item.id.toString(), undefined, session);
@@ -60,6 +82,9 @@ export async function createPurchase(input: {
           sourceType: "purchase",
           sourceId: purchaseId.toString(),
           lineKey: `purchase:${purchaseId.toString()}:${index}`,
+          batchId: batchId?.toString(),
+          batchNumber,
+          expiryDate: line.expiryDate,
           createdBy: actorId,
           session,
         });
@@ -73,6 +98,9 @@ export async function createPurchase(input: {
         qtyBase,
         ratePaisa: line.ratePaisa,
         ratePaisaPerBaseUnit,
+        batchId,
+        batchNumber,
+        expiryDate: line.expiryDate,
       });
     }
 

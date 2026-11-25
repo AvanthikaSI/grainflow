@@ -4,3 +4,5 @@ out
 .env*
 !.env.example
 *.log
+.mongodb-binaries
+coverage

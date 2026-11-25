@@ -48,7 +48,12 @@ function actionFor(before: unknown, after: unknown, wasNew: boolean, update: unk
 }
 
 async function writeAudit(entity: unknown, action: "create" | "update" | "cancel", documentId: unknown, before: unknown, after: unknown) {
-  const model = (entity as { constructor?: { modelName?: string; db?: { model: (name: string) => unknown } } })?.constructor;
+  const candidate = entity as {
+    model?: { modelName?: string; db?: { model: (name: string) => unknown } };
+    constructor?: { modelName?: string; db?: { model: (name: string) => unknown } };
+  };
+  // Documents expose their model through the constructor; query hooks expose it on `.model`.
+  const model = candidate.model ?? candidate.constructor;
   if (!model?.db || !model.modelName || skippedModels.has(model.modelName)) return;
   if (!documentId || !Types.ObjectId.isValid(documentId.toString())) return;
 
