@@ -31,10 +31,9 @@ const compactDemoTabLabels: Record<Role, string> = {
 export default function LoginPage({ searchParams }: { searchParams: { callbackUrl?: string; error?: string } }) {
   const message = searchParams.error === "CredentialsSignin" ? "The supplied credentials were not recognised." : undefined;
   const productionDemoPassword = process.env.DEMO_LOGIN_PASSWORD?.trim();
-  const demoLoginEnabled = process.env.NODE_ENV !== "production"
-    || (process.env.DEMO_LOGIN_ENABLED === "true" && Boolean(productionDemoPassword));
+  const demoLoginEnabled = process.env.NODE_ENV !== "production" || process.env.DEMO_LOGIN_ENABLED === "true";
   const demoPassword = process.env.NODE_ENV === "production"
-    ? productionDemoPassword
+    ? productionDemoPassword || process.env.SEED_PASSWORD?.trim() || benchmark.defaultPassword
     : process.env.DEMO_LOGIN_PASSWORD?.trim() || process.env.SEED_PASSWORD?.trim() || benchmark.defaultPassword;
   const demoAccounts = demoLoginEnabled
     ? benchmark.users.flatMap((user) => {

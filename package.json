@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:integration": "vitest run tests/integration",
     "seed": "tsx scripts/seed.ts",
+    "migrate:atlas": "tsx scripts/migrate-to-atlas.ts",
     "benchmark": "tsx scripts/benchmark.ts",
     "reconcile:stock": "tsx scripts/reconcile-stock.ts",
     "bootstrap:users": "tsx scripts/bootstrap-users.ts"

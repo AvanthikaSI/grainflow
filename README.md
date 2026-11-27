@@ -225,6 +225,7 @@ npm run typecheck        # Execute TypeScript type validation
 npm test                 # Run unit and integration tests (ephemeral in-memory replica set)
 npm run test:integration # Run integration test suite only
 npm run seed             # Seed benchmark database (refuses production without --force)
+npm run migrate:atlas -- --replace # Copy local MongoDB to Atlas, preserving every document _id
 npm run benchmark        # Run full Section 5 benchmark validation suite (65 checks)
 npm run reconcile:stock  # Rebuild and verify StockBalance read model against ledger
 npm run bootstrap:users  # Upsert staff users from external JSON file
@@ -232,7 +233,31 @@ npm run bootstrap:users  # Upsert staff users from external JSON file
 
 ---
 
-## 9. Design Note & Documentation
+## 9. Atlas migration and Vercel demo
+
+The Atlas database must use the `grainflow` database name. Do not place credentials in source control.
+
+1. In Atlas, allow the Vercel deployment to connect and create a database user with read/write access to `grainflow`.
+2. In PowerShell, set the source and target connection strings only for the current shell, then run the guarded migration:
+   ```powershell
+   $env:SOURCE_MONGODB_URI = "mongodb://127.0.0.1:27017/grainflow"
+   $env:TARGET_MONGODB_URI = "mongodb+srv://<atlas-user>:<atlas-password>@<cluster-host>/grainflow?retryWrites=true&w=majority"
+   npm run migrate:atlas -- --replace
+   ```
+   The command recreates each application collection, copies the raw documents, and restores indexes. It deliberately requires `--replace` because it overwrites target collections. Every document `_id` and every document reference is retained.
+3. In Vercel, add these Production environment variables and redeploy:
+   ```env
+   MONGODB_URI=mongodb+srv://<atlas-user>:<atlas-password>@<cluster-host>/grainflow?retryWrites=true&w=majority
+   NEXTAUTH_URL=https://<your-vercel-domain>
+   NEXTAUTH_SECRET=<a-long-random-secret>
+   DEMO_LOGIN_ENABLED=true
+   ```
+   `DEMO_LOGIN_PASSWORD` is optional when the migrated benchmark users use the standard seed password. Set it only when those users were seeded with a different password.
+
+The demo selector intentionally remains opt-in in Production. Enable it only for an isolated demonstration database, never for real customer data.
+
+
+## 10. Design Note & Documentation
 
 * **Design Note:** A structured 2-page system overview containing the Mermaid ER diagram, ledger consumption mechanics, and costing justifications is available at [`docs/design-note.md`](./docs/design-note.md).
 * **Benchmark Walkthrough Guide:** Detailed step mappings and fixture assertions are documented in [`docs/benchmark.md`](./docs/benchmark.md).
