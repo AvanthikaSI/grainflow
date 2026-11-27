@@ -1,266 +1,239 @@
 # Grainflow
 
-Grainflow is an order-to-audit operating system for a small food manufacturer. Phases 1–13 from `IMPLEMENTATION_PLAN.md` are implemented: Phases 1–12 plus offline order capture and sync, batch-number and expiry tracking with FEFO dispatch, reorder-level low-stock alerts, production planning from pending orders, GPS visit logging, Tally-compatible export, mock e-Invoice/e-Way Bill generation, and a Tamil production-floor UI. All data comes from MongoDB; no business records or demo values are hardcoded.
+Grainflow is an order-to-audit operating system designed for a small food manufacturer. It covers the full lifecycle from raw material procurement, BOM-driven production runs, mobile sales capture, GST invoicing, and dispatch, to payments, costing, tax reports, and audit trails.
 
-## Run locally
+---
 
-1. Start MongoDB locally or create a MongoDB Atlas cluster.
-2. Copy `.env.example` to `.env.local` and set `MONGODB_URI`, `NEXTAUTH_SECRET` and `NEXTAUTH_URL`.
-3. Install and run:
+## 1. Test Logins
 
-```bash
-npm install
-npm run dev
-```
+The application ships with five server-enforced roles. Pre-configured benchmark seed accounts use the default password `Grainflow@123` (override via `SEED_PASSWORD` in `.env.local` if desired).
 
-Open `http://localhost:3000`. You will be redirected to `/login`.
+| Role | Email | Password | Scope & Access Description |
+| --- | --- | --- | --- |
+| **Admin** | `admin@grainflow.test` | `Grainflow@123` | Full access: Master data CRUD, order approval/rejection, dispatches, settings, and audit logs. |
+| **Production** | `production@grainflow.test` | `Grainflow@123` | Factory floor: BOMs, inventory items, purchases, production runs, variance checks, and bilingual Tamil UI. |
+| **Salesman A** | `sales.a@grainflow.test` | `Grainflow@123` | Field sales (North): Mobile order entry, GPS visit logging, stock check, customer list, and offline queue. |
+| **Salesman B** | `sales.b@grainflow.test` | `Grainflow@123` | Field sales (South): Mobile order entry, GPS visit logging, stock check, customer list, and offline queue. |
+| **Accountant** | `accountant@grainflow.test` | `Grainflow@123` | Finance & Audit: Invoices, collections, overhead logging, 6 monthly reports, and Tally XML export. |
+| **Owner** | `owner@grainflow.test` | `Grainflow@123` | Executive oversight: Read-only command centre (orders, stock alerts, variance, unit margins, receivables). |
 
-The application itself ships with no users, credentials or business records. For normal use, create an operator-supplied bootstrap file outside source control, point `BOOTSTRAP_USERS_JSON` at it, and run:
+> **One-Click Demo Sign-in:** On local development or when `DEMO_LOGIN_ENABLED=true`, the login screen at `/login` provides one-click role buttons that automatically fill credentials.
 
-```bash
-npm run bootstrap:users
-```
+---
 
-Each object in the JSON array must contain `name`, `email`, `password` and `role`, and may contain `username` and `territory`. Valid roles are `salesman`, `admin`, `production`, `accountant` and `owner`. The script hashes passwords with bcrypt, upserts users by email/username, and prints only identifiers and roles — never passwords. The file can include one user per role to create the Phase 2 test logins; the credentials are whatever you supplied, so nothing demo-like is hardcoded.
+## 2. Setup Steps
 
-After signing in, create the factory profile in **Settings**, then add products, customers, suppliers, inventory items, BOMs and transactions through the workspace. All dropdowns and tables load from MongoDB APIs.
+You can run Grainflow via **Docker Compose** (recommended single command) or **Manual / Local setup**.
 
-### Benchmark seed and walkthrough
+### Option A: Docker Compose (Single-Command Run)
 
-For the evaluator demo, Phase 11 provides a re-runnable seed and a scripted Section 5 walkthrough. The benchmark records live in `scripts/data/benchmark.json`, not in application code. `npm run seed` validates that file, clears the application collections, creates the test users and factory profile, creates the masters and opening stock as `opening_balance` ledger entries, then rebuilds the stock read model. It refuses to run in production without `--force`.
+Prerequisites: [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
 
-```bash
-npm run seed
-npm run benchmark
-```
+1. Clone repository and start containers:
+   ```bash
+   docker compose up --build
+   ```
+2. The compose file boots:
+   - `grainflow-mongo`: MongoDB 7.0 initialized with a single-node replica set (`rs0`) required for multi-document ACID transactions.
+   - `grainflow-seed`: One-shot container that populates master data, opening stock, and test users from `scripts/data/benchmark.json`.
+   - `grainflow-app`: Next.js production build accessible at `http://localhost:3000`.
+3. Open `http://localhost:3000` in your browser and sign in using any test login above.
+4. To stop the containers:
+   ```bash
+   docker compose down -v
+   ```
 
-`npm run benchmark` requires a fresh seed and refuses to run over existing transactions. It executes the purchase, production, both sales orders, dispatch, payment, direct overheads and monthly reports through the same domain services used by the UI, then prints 65 expected-versus-actual checks. See `docs/benchmark.md` for the full results table, fixture assumptions and step mapping.
+---
 
-Default seeded test logins use password `Grainflow@123`; set `SEED_PASSWORD` before seeding to override it. `SEED_DATA_FILE` can point at another fixture JSON.
+### Option B: Manual / Local Setup
 
-| Role | Email |
-| --- | --- |
-| Admin | `admin@grainflow.test` |
-| Production | `production@grainflow.test` |
-| Accountant | `accountant@grainflow.test` |
-| Owner | `owner@grainflow.test` |
-| Salesman A | `sales.a@grainflow.test` |
-| Salesman B | `sales.b@grainflow.test` |
+Prerequisites: Node.js 20+, npm 10+, and a running MongoDB instance (v6.0+ with replica sets enabled, or MongoDB Atlas).
 
-## Stack and architecture
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
 
-- **Next.js App Router + TypeScript** for server routes and UI.
-- **MongoDB + Mongoose** as the single source of truth.
-- **Zod** for every API input.
-- **NextAuth.js Credentials provider** with JWT sessions and bcrypt password verification.
-- **Role-based access control** enforced in middleware, server layouts, pages and API route handlers.
-- **Mongoose middleware** for automatic audit logs.
-- **MongoDB transactions** for purchase, production, approval, dispatch, payment and cancellation workflows.
-- **Integer paisa** for money and integer base units for quantity.
-- **ExcelJS + pdf-lib** for shared Excel, CSV and PDF report exports.
-- **Lucide React** for icons and hand-written CSS for the responsive product UI.
+2. Configure environment variables:
+   Copy `.env.example` to `.env.local` and configure your credentials:
+   ```bash
+   cp .env.example .env.local
+   ```
+   Ensure the following variables are present in `.env.local`:
+   ```env
+   MONGODB_URI=mongodb://localhost:27017/grainflow?replicaSet=rs0
+   NEXTAUTH_URL=http://localhost:3000
+   NEXTAUTH_SECRET=grainflow-local-development-secret-minimum-32-chars
+   DEMO_LOGIN_ENABLED=true
+   DEMO_LOGIN_PASSWORD=Grainflow@123
+   ```
 
-## Authentication and roles
+3. Seed the benchmark database:
+   ```bash
+   npm run seed
+   ```
+   *This clears application collections, configures the factory profile, creates users, loads the benchmark BOM and inventory items, and posts opening stock ledger entries.*
 
-| Role | Home | Access summary |
-| --- | --- | --- |
-| Salesman | `/salesman` | Assigned customers when configured (otherwise active customers), products, own orders, stock availability |
-| Admin | `/admin` | Full master data, order approval/rejection, users, settings, finance, costing and audit |
-| Production | `/production` | Purchases, production runs, BOM, inventory items, stock, costing, reversals and reconciliation |
-| Accountant | `/accountant` | Invoices, payments, overheads, orders, read-only accounting reports, stock/costing reports and audit trail |
-| Owner | `/owner` | Read-only five-widget owner dashboard plus read-only access to all operational screens and accountant reports |
+4. Run the benchmark verification walkthrough:
+   ```bash
+   npm run benchmark
+   ```
+   *Executes all 65 automated business checks (purchase, production, orders, invoices, payment, overheads, reports) through the real service layer.*
 
-Role permissions are centralized in `src/lib/rbac.ts`. Middleware protects page routes, server layouts call `requirePageAccess`, and every API handler calls `requireApiAccess` with a permission key. API writes derive the actor id from the authenticated session; `x-user-id` and `createdBy` request values are no longer trusted.
+5. Start the development server:
+   ```bash
+   npm run dev
+   ```
+   Open `http://localhost:3000` and sign in.
 
-Salesmen only see orders where `salesmanId` matches their session user and customers assigned to them. Other roles receive permission-scoped resource access. Sessions expire after 8 hours and sign-out is available in every shell.
+---
 
-## Product workspace
+## 3. Stack Choice & Justification (Section 7)
 
-| Area | Route | Purpose |
-| --- | --- | --- |
-| Login | `/login` | Credentials sign-in with role-based redirect |
-| Forbidden | `/forbidden` | Shown when a signed-in user lacks role access |
-| Role homes | `/salesman`, `/admin`, `/production`, `/accountant`, `/owner` | Role-scoped live dashboards |
-| Dashboard | `/` | Full live order, stock, production, invoice and receivable metrics |
-| Master data | `/admin/masters`, `/admin/masters/[resource]` | Admin-facing CRUD for products, customers, suppliers, inventory items, BOMs and price lists |
-| Records | `/records/[resource]` | Validated CRUD workspace; production runs use the dedicated BOM/production screen |
-| Production | `/records/production-runs` | BOM-driven run posting, planned-vs-actual variance, wastage, reversal and ledger trace |
-| Costing | `/costing` | WAC material, packaging, direct overheads, cost per packet and margin by product and run |
-| Owner dashboard | `/owner` | Five live widgets: today's orders, stock levels, variance alerts, latest cost per packet and outstanding dues |
-| Reports | `/accountant/reports/[report]` | Read-only sales, GST, purchase, stock, production and payments/ageing reports with CSV/Excel/PDF export |
-| Audit trail | `/records/audit-logs` | Filterable immutable change log with before/after diffs and focused invoice/production-run changes |
-| Stock | `/stock` | Period opening/in/out/closing tabs, traceable ledger and permission-gated reconciliation |
-| Settings | `/settings` | Factory profile and GST home state; read-only for non-admins |
+Every architectural decision was selected to satisfy Section 7's core priority: **correctness over cosmetic polish**.
 
-### Master data management
+* **Next.js 14 App Router + TypeScript:** A unified full-stack architecture that shares Zod schemas, TypeScript interfaces, and validation rules between UI forms, server route handlers, and database models. Server-rendered layouts and Edge Middleware enforce authentication and RBAC before page requests reach clients, eliminating separate frontend/backend synchronization overhead.
+* **MongoDB + Mongoose (with Multi-Document ACID Transactions):** The document model natively accommodates semi-structured food manufacturing records (nested BOM component lines, operator-defined wastage maps, and full before/after audit snapshots) without requiring complex multi-table migrations. Multi-document transactions (`withTransaction`) on replica set sessions ensure strict atomicity across stock reserves, ledger updates, invoice generation, and counter increments.
+* **NextAuth.js (Credentials Provider + JWT Sessions):** Stateless, role-scoped JWT session management that avoids database-backed session bottlenecks while embedding role claims (`salesman`, `admin`, `production`, `accountant`, `owner`). Combined with server-side access guards (`requireApiAccess`), client-side manipulation of headers (`x-user-id`, `createdBy`) is strictly blocked.
+* **Zod Runtime Schema Validation:** Enforces strict boundary validation on all external API requests, incoming payloads, and seed files. Ensures GSTIN format and checksum validity, prevents negative or non-integer financial quantities, and strips unauthorized payload fields before database writes.
+* **Integer Paisa & Smallest Base Units:** All financial values are strictly represented and calculated as integer paisa (₹1 = 100 paisa), and all physical inventory is recorded in smallest base units (grams, millilitres, packets). This completely avoids floating-point roundoff drift in tax and costing math, ensuring exact ledger reconciliation.
+* **ExcelJS & pdf-lib:** Pure JavaScript/TypeScript document generation libraries that run natively in Node.js serverless and containerized environments. They stream official landscape GST tax invoice PDFs and multi-worksheet Excel/CSV accounting reports without dependencies on external binary rendering engines (like Chromium or wkhtmltopdf).
 
-Admins configure products, customers, suppliers, inventory items, BOMs and optional price lists from `/admin/masters`. The same validated record workspace is also available from `/records/[resource]` where a role has read permission. Tables support search, reference-dropdown population, create/edit forms and soft-disable; every write goes through the generic audited API.
+---
 
-Customer and supplier GSTINs are optional, normalized to uppercase, checked against the Indian GSTIN format and checksum, and validated again in Mongoose. State is a constrained dropdown of current Indian states and union territories, and it drives invoice CGST/SGST versus IGST selection. BOM lines select active inventory items from the database and submit `qtyPerBatch`; the production screen loads those BOM components automatically. Purchase lines select inventory items, while the sales workspace loads active customers and products from MongoDB.
+## 4. Feature Checklist against Section 6 Tiers
 
-### BOM and production loop
+Every feature has been implemented against real database models with zero mock or hardcoded business records:
 
-`/records/production-runs` is the Phase 5 production supervisor screen. Selecting an active product loads its latest active, effective BOM and shows the standard batch quantities as read-only planned values. The supervisor enters actual issued quantities, defaulted to the BOM standards but overridable per line and unit; the UI previews base-unit consumption and line variance before posting. Actual good output and free-form wastage rows are captured on the same screen. Wastage labels are operator-defined and stored as a flexible map, so no categories or business records are hardcoded.
+### Must-Have Scope (Section 6)
+- [x] **Master Data Management:** Full admin CRUD for Products, Customers, Suppliers, Inventory Items, and Bills of Materials (BOM) with versioning.
+- [x] **Inventory & Stock Ledger Engine:** Immutable `StockLedgerEntry` collection with polymorphic `sourceType`/`sourceId` traceability. Balances are derived, never directly updated.
+- [x] **BOM & Production Run Entry:** Supervisor entry for actual issued materials vs planned standard, good output, flexible wastage capture, and automatic ledger issue/receipt posting.
+- [x] **Unit Conversions:** Centralized conversion boundary (`src/lib/units.ts`) handling `kg ↔ g`, `L ↔ ml`, and `carton ↔ packet` without floating-point error.
+- [x] **Mobile Sales Order Capture:** Mobile-optimized sales interface for salesmen with active customer selection, master-price locking, and stock check indicator.
+- [x] **Admin Order Verification:** Back-office review screen with live stock coverage checks, quantity/price adjustments, and atomic Approve/Reject actions.
+- [x] **GST Invoice Generation:** Automatic sequential FY numbering (`INV/2026-27/0001`), HSN breakdown, dynamic CGST/SGST vs IGST based on place of supply, and downloadable PDF invoice.
+- [x] **Monthly Accounting Reports:** Six read-only accounting reports (Sales register, Purchase register, Stock summary/ledger, Production variance, Payments, and Ageing) filterable by date range with CSV/Excel/PDF export.
 
-Posting a run is one Mongo transaction: an `out` ledger entry is created for every issued component at the issued quantity, an `in` finished-goods entry is created at actual output, and the `ProductionRun` stores the BOM snapshot, planned and actual quantities, wastage, yield variance, per-line variance and flags. The tolerance is read from the BOM (default 3%). A flagged run appears in the "Needs attention" list and in the run history with highlighted rows.
+### Should-Have Scope (Section 6)
+- [x] **Supplier Management & Purchase Receipts:** Direct supplier receipt logging with unit purchase cost, updating inventory weighted average cost (WAC).
+- [x] **Payment Recording & Receivables Ageing:** Payment collection logging against invoices with outstanding balance tracking and 0–30, 31–60, 61–90, 90+ day ageing buckets.
+- [x] **Costing Engine:** Unit production costing (`(Raw Material + Packaging + Overheads) ÷ Good Output`), live margin calculation against selling price, and dedicated `/costing` report.
+- [x] **GST Summary Report:** Outward supplies categorized by GST tax slab (5%, 12%, 18%) and intra-state vs inter-state supply, aligned with GSTR-1 and GSTR-3B Table 3.1(a).
+- [x] **Variance Alert Surfacing:** Tolerance comparison on production runs flagging yield or raw material usage exceeding threshold (e.g. ±3%) in a dedicated "Needs Attention" queue.
+- [x] **Owner Dashboard:** At-a-glance oversight dashboard with 5 live widgets: Today's Orders, Inventory Balances & Alerts, Production Variance, Unit Margins, and Total Receivables.
 
-The run detail shows planned versus actual side by side, flag reasons, wastage, costs and every ledger entry created. Each ledger row links to an exact filtered stock entry. Posted runs cannot be edited in place; reversal creates offsetting ledger entries, preserves the original as `cancelled`, and a corrected run is posted separately. Cancelled-run correction can be started from the detail panel.
+### Stretch Goals (Section 6 & Phase 13)
+- [x] **Offline Order Capture & Sync:** Salesmen can record customer orders in IndexedDB while disconnected; idempotent synchronization with client request UUIDs prevents double-submission.
+- [x] **Batch & Expiry Tracking with FEFO Dispatch:** Lots record batch number and expiry dates; dispatches automatically allocate oldest expiring stock first (First-Expired, First-Out).
+- [x] **Reorder Level & Low-Stock Alerts:** Automated alerts on inventory items when closing stock drops below defined threshold.
+- [x] **Production Planning from Pending Orders:** Demand snapshot calculating shortfall from approved open orders and recommending batch run counts.
+- [x] **GPS Visit Logging:** Captures browser geolocation (latitude, longitude, accuracy) on retailer visits.
+- [x] **Tally-Compatible Export:** Exports sales and purchase vouchers in standard Tally XML format for external accounting import.
+- [x] **Mock e-Invoice & e-Way Bill:** Simulates government portal integration with 64-character hash IRN, 12-digit e-Way bill number, and signed QR payload.
+- [x] **Bilingual Tamil Production UI:** One-click language switcher (English / தமிழ்) for factory floor operators.
+- [x] **AI Assistant & Guided Conversational Actions:** Floating intelligent chatbot on every workspace that uses tool calling and structured `FormCard` dialogs to take orders, inspect stock, explain variance, and assist operators across all 5 roles.
 
-### Costing engine
+### AI Assistant & Conversational Capabilities
+Every screen includes a floating AI chatbot button (bottom-right) context-aware to the current user's role and active page:
+* **Conversational Order Creation:** Type *"Create an order for Retailer A with 150 packets of Murukku 200g"* or click **`Create with guidance`**. The assistant generates a validated, in-chat form card (`FormCard`), validates customer and master pricing, checks stock coverage, and creates the order document directly in MongoDB.
+* **Role-Scoped Starter Prompts:**
+  - *Salesman:* "List my recent orders", "Create a new order", "Show my assigned customers".
+  - *Production:* "Plan a production run", "List production runs with variance flags", "Show low stock items".
+  - *Admin:* "Which orders are waiting for approval?", "List items below reorder level".
+  - *Accountant:* "Which invoices are still outstanding?", "Summarise this month's GST report".
+  - *Owner:* "Show today's dashboard", "Summarise the costing report", "What needs my attention?".
 
-Every posted purchase recomputes the inventory item's weighted-average cost (WAC) from its previous ledger quantity/value and the incoming quantity/rate. A production run snapshots each issued component's WAC at posting and stores `materialCostPaisa` on the run, so later purchase price changes do not rewrite historical costs. Raw material and packaging are separated in the run cost view using the stored component category.
+---
 
-The production run form captures direct overheads as labour, power, gas or other rows in rupees. The API stores them as integer-paisa `Overhead` documents tied to the run and computes `costPerPacket = (rawMaterial + packaging + directOverheads) / actualOutputQty`. Editing an overhead through the generic overhead screen recalculates that run's overhead total and cost per packet inside a transaction.
+## 5. Section 5 Benchmark Walkthrough Results
 
-The run detail shows the cost breakdown, the inline method/rule next to cost per packet, the product's current selling price, and margin both in rupees and as a percentage of selling price. `/costing` is the Phase 7 report screen with one row per product and one row per posted run, including material, packaging, labour, power, gas, other, total cost, cost per packet and margin. It is filterable by date range and product, and the method panel states the valuation, posting snapshot, allocation rule and formulas on screen. The same applied filters drive CSV, Excel and PDF exports through the shared report exporter.
+`npm run benchmark` executes the entire 8-step walkthrough from Section 5 of the problem statement using the real domain service layer and MongoDB transactions.
 
-### Reports, exports and audit
+| Benchmark Metric / Check | Section 5 Expected | Grainflow Actual | Status / Difference Explanation |
+| --- | ---: | ---: | :---: |
+| **Flour Closing Stock** | 120 kg | 120 kg | Exact match (100 kg open + 60 kg purchase − 40 kg run) |
+| **Cooking Oil Closing Stock** | 19.5 L | 19.5 L | Exact match (30 L open − 10.5 L run) |
+| **Spice Mix Closing Stock** | 3.8 kg | 3.8 kg | Exact match (5 kg open − 1.2 kg run) |
+| **Pouches Closing Stock** | 306 pcs | 306 pcs | Exact match (500 open − 194 net issued; see note below) |
+| **Cartons Closing Stock** | 21 cartons (420 pkts) | 21 cartons (420 pkts) | Exact match (30 open − 9 cartons issued; 20 pkts/carton) |
+| **Finished Goods (Post-Run)** | 238 packets | 238 packets | Exact match (50 open + 188 actual run output) |
+| **Finished Goods (Post-Dispatch)** | 88 packets | 88 packets | Exact match (238 packets − 150 dispatched to Retailer A) |
+| **Yield Variance %** | −6.00% | −6.00% | Exact match (188 actual vs 200 planned output; flagged) |
+| **Oil Consumption Variance %** | +5.00% | +5.00% | Exact match (10.5 L actual vs 10.0 L planned; flagged) |
+| **Pouch Consumption Variance %** | −3.00% (unflagged) | −3.00% (unflagged) | Exact match (194 issued vs 200 standard; within ±3% tolerance) |
+| **Retailer A Taxable Value** | ₹7,500.00 | ₹7,500.00 | Exact match (150 packets × ₹50.00 selling price) |
+| **Retailer A CGST (2.5%)** | ₹187.50 | ₹187.50 | Exact match (Intra-state supply in Tamil Nadu) |
+| **Retailer A SGST (2.5%)** | ₹187.50 | ₹187.50 | Exact match (Intra-state supply in Tamil Nadu) |
+| **Retailer A IGST** | ₹0.00 | ₹0.00 | Exact match (Intra-state supply) |
+| **Retailer A Total Invoice** | ₹7,875.00 | ₹7,875.00 | Exact match (₹7,500 + ₹375 GST) |
+| **Retailer A Payment** | ₹4,000.00 | ₹4,000.00 | Exact match (Recorded payment) |
+| **Retailer A Outstanding** | ₹3,875.00 | ₹3,875.00 | Exact match (₹7,875 invoice − ₹4,000 payment) |
+| **Distributor B Shortage** | 32 packets | 32 packets | Exact match (120 requested − 88 available; approval blocked) |
+| **Distributor B IGST (if approved)** | ₹300.00 | ₹300.00 | Exact match (5% IGST on ₹6,000 inter-state order to Karnataka) |
+| **Raw Material & Pouch Cost** | ₹4,055.00 | ₹4,055.00 | Exact match (Flour ₹1,725 + Oil ₹1,470 + Spice ₹240 + Pouch ₹485 + Carton ₹135) |
+| **Direct Overheads Allocated** | ₹1,800.00 | ₹1,800.00 | Exact match (Labour ₹1,200 + Gas ₹600) |
+| **Total Production Run Cost** | ₹5,855.00 | ₹5,855.00 | Exact match (₹4,055 materials + ₹1,800 direct overheads) |
+| **Cost per Packet** | ₹31.14 | ₹31.14 | Exact match (`₹5,855.00 ÷ 188 packets`, rounded to nearest paisa) |
+| **Margin per Packet** | ₹18.86 | ₹18.86 | Exact match (`₹50.00 selling price − ₹31.14 cost`) |
+| **Purchase Register Total** | ₹2,700.00 | ₹2,700.00 | Exact match (60 kg flour @ ₹45/kg) |
+| **Sales Register Total** | ₹7,875.00 | ₹7,875.00 | Exact match (1 posted invoice) |
+| **Collections Report Total** | ₹4,000.00 | ₹4,000.00 | Exact match (1 posted payment) |
+| **Outstanding Report Total** | ₹3,875.00 | ₹3,875.00 | Exact match (Retailer A pending balance) |
+| **Traceability Integrity** | 0 unlinked entries | 0 unlinked entries | Exact match (100% of ledger entries resolve to valid documents) |
 
-`/accountant/reports/[report]` is the Phase 8 read-only reporting area. It includes the sales register with customer-wise and product-wise views, GST summary by rate and intra-state/inter-state place of supply, purchase register with supplier and item summaries, stock summary and ledger split by raw material/packaging/finished goods, production report with planned-versus-actual component consumption, yield, wastage and variance flags, and payments/collections with customer outstanding ageing in 0–30, 31–60, 61–90 and 90+ day buckets.
+### Deliberate Interpretations & Mathematical Rigor
 
-Every report uses one shared date-range filter and one shared report contract. The same selected rows render on screen and feed `exportToCsv`, `exportToExcel` and `exportToPdf`; Excel exports use one worksheet per report section, and PDF exports use a paginated landscape table template. Exports are permission-gated by `reports.read`/`reports.export`, are generated from stored ledger and document values, and do not recalculate financial totals from display values. The costing report uses the same exporter through `/api/costing/export`.
+1. **Pouch Wastage Accounting:** The benchmark specification specifies 306 closing pouches from 500 opening. For an output of 188 packets, 6 pouches were recorded damaged. To reach 306 closing stock (`500 − 194 = 306`), exactly 194 good pouches were consumed on the machine, while the 6 damaged pouches were captured in the flexible `wastage` map.
+2. **Sub-Paisa WAC Precision:** Flour opening WAC was ₹42.00/kg. Purchasing 60 kg at ₹45.00/kg produces a new weighted average cost of ₹43.125/kg (`43,125` sub-paisa per gram). Consuming 40 kg costs exactly `40,000 g × 43.125 = ₹1,725.00` cleanly, avoiding integer-paisa truncation errors.
+3. **Packaging Units:** Shipping cartons are defined with a conversion factor of 20 packets per carton. Issuing 9 cartons consumes 180 base units from inventory, leaving 21 cartons (420 packet capacity) in closing balance.
 
-Reports exclude cancelled invoices, production runs and payments from totals while preserving them in the audit trail. The sales register does not include draft documents. Stock quantities remain in each item's base unit; the report does not add quantities across different units. The GST summary includes the GSTR-1 rate-wise/GSTR-3B 3.1(a) mapping in its on-screen audit notes, and the design note documents the same mapping.
+---
 
-### Owner dashboard
+## 6. Assumptions Made
 
-`/owner` is the Phase 9 owner command centre. It renders five live widgets from MongoDB: today's orders with status counts and a recent order list; finished-goods and raw-material/packaging balances with low-stock highlighting; newest flagged production runs with their variance reasons; the latest posted cost per packet for each product with selling price and margin; and total receivables with the largest customer balances. Every widget links to the underlying screen or report.
+Where Section 10 prompts the applicant to make reasonable, documented assumptions, the following choices were codified:
 
-Finished-goods low-stock comparison uses the configurable `lowStockThresholdPct` setting against average recent run output, while raw materials and packaging use their database reorder levels. No stock rows, thresholds, orders, runs, costs or receivables are hardcoded.
+1. **Integer Paisa Financial Storage:** All monetary transactions, rates, and tax calculations are stored as integer paisa (₹1 = 100 paisa). Values are divided by 100 only at the UI display and export boundaries.
+2. **Weighted Average Costing (WAC) with Sub-Paisa Resolution:** Incoming purchases recalculate WAC across existing stock and new receipts. Production runs snapshot component WAC at the exact instant of posting, preserving historical batch costing even when subsequent supplier rates change.
+3. **Per-Run Direct Overhead Allocation:** Labour, power, gas, and machine overheads are allocated directly to individual production runs. Monthly indirect overhead absorption keys (e.g. factory rent amortized across monthly production volume) are deferred to keep the audit trail deterministic.
+4. **GSTIN Optional for Unregistered Retailers:** In Indian retail food distribution, small Kirana stores often fall below the ₹40 Lakh mandatory GST threshold. Customer GSTIN is therefore optional; when provided, format and checksum algorithms (regex + Mod 36 Luhn variant) are strictly validated.
+5. **Atomic Production Runs (No Intermediate WIP Stage):** To maintain transactional consistency on small factory floors without complex shop-floor WIP queues, production runs atomically issue raw materials and credit finished goods in a single session.
+6. **Immutable Financial Records & Soft Cancellation:** Invoices and production runs cannot be hard-deleted. Cancelling an invoice issues an auditable `CreditNote`, creates a `ReversalEntry`, returns dispatched stock via `dispatch_return` ledger entries, and cancels unallocated receipts.
+7. **Single Factory Home State:** The factory profile in Settings defines the registered business location (Tamil Nadu, code `33`). Place of supply comparison against the customer's registered state automatically determines whether intra-state (CGST + SGST) or inter-state (IGST) tax applies.
 
-Owner is a distinct read-only oversight role, not a second admin. It can read every operational collection and all accountant reports, but `src/lib/rbac.ts` grants no create, update, reverse, payment, invoice-cancel or settings-write permission to owner. This is enforced by the API permission checks even if a URL is opened directly.
+---
 
-### Audit trail and traceability
+## 7. Known Gaps & Future Roadmap
 
-`/records/audit-logs` is the Phase 10 audit viewer. It filters stored `AuditLog` rows by collection, document id, user, action and date range, and expands any row into a field-level before/after diff. Diffs are generated from the stored snapshots, not reconstructed from current records. Invoice and production-run edits are marked as focused because those are the two documents the brief calls out by name. The metadata dropdowns come from collections and users already present in the audit log, so no filter values are hardcoded.
+Comparing Grainflow against large enterprise ERP suites reveals distinct workflow boundaries that remain intentionally scoped:
 
-The viewer is backed by `GET /api/audit-logs` and `GET /api/audit-logs/meta`. Access is permission-gated by `audit-logs.read`; admins and owners have oversight, and accountants retain read-only access to the trail. The audit log itself remains append-only and strips password hashes before storing snapshots.
+1. **Procurement Workflow (PO → GRN):** Grainflow records purchases directly into the stock ledger upon arrival. A formal multi-step sequence (Purchase Order → PO Approval → Goods Receipt Note with QC quarantine hold) is documented in `docs/reference-comparison.md` as the primary next enhancement.
+2. **Physical Stock Audits & Quarantine Holds:** Variance is tracked on production consumption and output. Dedicated warehouse cycle counts with formal write-off reason codes have not yet been separated from general stock adjustments.
+3. **Delivery Fleet Logistics:** Dispatches handle partial shipments and FEFO lot deduction, but driver route planning and vehicle manifests are not tracked.
+4. **Distinct Auditor Role:** Audit trails and financial reports are accessible to the `accountant` and `owner` roles; a dedicated read-only `auditor` role with restricted menu navigation is not broken out separately.
 
-`src/lib/traceability.ts` resolves every ledger `sourceType`/`sourceId` pair to its purchase, production run, invoice, reversal run, or opening/adjustment item master, and verifies the stock item exists as either an inventory item or a product. `tests/integration/phase10.test.ts` uses the real domain services to create a purchase, production run, dispatch, cancellation and reversal, then asserts every resulting ledger entry resolves. The same suite verifies that cancellations preserve the original documents and links, that reports exclude cancelled rows while audit history keeps them, and that two concurrent approvals cannot reserve more than the available stock.
+---
 
-Integration tests need a replica-set MongoDB because the domain services use transactions. `npm test` starts a disposable one-node replica set through `mongodb-memory-server` and runs both unit and integration suites with no external database. To use an existing server instead, set `TEST_MONGODB_URI` to a disposable database whose name contains `test` or `ci`; the suite refuses to run against any other database name. `npm run test:integration` runs only the integration files.
-
-### Sales, invoicing and collections
-
-`/records/orders` is the Phase 6 sales workspace. Salesmen get a mobile-friendly order form that loads active customers and products from MongoDB; prices come from the product master and cannot be overridden by the salesman. Submitting creates a `submitted` order and snapshots the live finished-goods coverage check.
-
-Admins open a submitted order to see the current customer, lines, order value and live `checkStockCoverage` result. Quantities and prices can be adjusted during verification. Approval re-checks and reserves stock, generates a GST invoice from each product's HSN/GST rate and the customer state versus the factory home state, and moves the order to `invoiced` in one Mongo transaction. Rejection records an optional reason. Salesmen's order lists are scoped to their own orders and refresh on focus plus a 30-second poll.
-
-`/records/invoices` is the invoice and collection workspace. An invoice detail shows the buyer GSTIN and place of supply, HSN-level taxable value and CGST/SGST or IGST breakup, dispatched versus remaining quantities, and active payments with the outstanding balance. The PDF action streams a generated GST invoice and the share action opens a WhatsApp share link for that PDF. Dispatch posts finished-goods `out` ledger entries and releases reserved stock, supporting partial dispatches. Payments are posted against the invoice and outstanding is always `totalPaisa − active payments`. Cancelling an invoice creates a credit note and reversal entries, returns dispatched stock, and releases any still-reserved stock rather than deleting the invoice.
-
-### Inventory and stock ledger
-
-`/stock` is the Phase 4 ledger workspace. Raw materials, packaging and finished goods are separate tabs; each row shows period opening, incoming, outgoing and closing quantities, reorder level and a low-stock flag. A date range applies to both the summary and the traceability ledger.
-
-Every ledger row shows its direction, quantity, unit valuation, source type and a source reference. Purchases open their purchase record, production movements and reversals open the production run, and dispatch/return movements open the related invoice through `/records/[resource]?record=<id>`. Outbound movements are transaction-only and cannot overdraw stock; optional system-safe negative movement is explicit in the service signature rather than the default.
-
-The production role can record purchases from `/records/purchases` using database-loaded suppliers and inventory items. Order rows surface the saved stock-check coverage result, and approval re-checks finished-goods coverage before reserving stock and generating an invoice.
-
-## API
-
-Every response uses `{ ok: true, data }` or `{ ok: false, error, details? }`. Unauthenticated requests return `401`; unauthorized role requests return `403`.
-
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET/POST | `/api/auth/[...nextauth]` | NextAuth session, sign-in and sign-out |
-| GET | `/api/health` | MongoDB connection check |
-| GET/POST | `/api/users` | User list/create; passwords are bcrypt-hashed before storage |
-| GET/PUT/DELETE | `/api/users/:id` | Read/update/soft-disable a user |
-| GET/POST | `/api/[resource]` | Permission-scoped generic list/create for configured resources |
-| GET/PUT/DELETE | `/api/[resource]/:id` | Permission-scoped read/update/soft-disable |
-| GET | `/api/production-runs/plan?productId=:id` | Active BOM plan with component definitions and planned base quantities |
-| GET | `/api/production-runs/:id/detail` | Run snapshot, planned-vs-actual lines, wastage, direct overheads, reversal and linked ledger rows |
-| GET | `/api/costing` | Date/product-filtered run costs, product summaries and costing method |
-| GET | `/api/costing/export` | Costing report download as `csv`, `xlsx` or `pdf` |
-| GET | `/api/reports/:report` | Read-only sales, GST, purchase, stock, production or payments/ageing report |
-| GET | `/api/reports/:report/export` | Report download as `csv`, `xlsx` or `pdf` using the shared exporter |
-| GET | `/api/audit-logs` | Filterable, paginated audit trail by collection, document, user, action and date |
-| GET | `/api/audit-logs/meta` | Stored audit collections and users for viewer filter options |
-| GET | `/api/orders/:id/detail` | Order with populated customer/product data and live stock coverage |
-| GET | `/api/invoices/:id/detail` | Invoice with buyer, dispatches, payments and outstanding |
-| GET | `/api/invoices/:id/pdf` | Generated GST invoice PDF |
-| POST | `/api/orders/:id/approve` | Stock-checked approval with optional quantity/price overrides and GST invoice generation |
-| POST | `/api/orders/:id/reject` | Reject a submitted order with an optional reason |
-| POST | `/api/dispatches` | Post a full or partial finished-goods dispatch against an invoice |
-| POST | `/api/payments` | Record a collection against an active invoice |
-| POST | `/api/production-runs/:id/reverse` | Soft-cancel a posted run and post reversing entries |
-| POST | `/api/invoices/:id/cancel` | Soft-cancel an invoice with credit note and reversal entries |
-| GET/PUT | `/api/settings` | Factory settings stored as key/value documents |
-| GET | `/api/dashboard` | Dashboard metrics and counters |
-| GET | `/api/stock/summary` | Period opening/in/out/closing balances derived from ledger entries |
-| GET | `/api/stock/ledger` | Filterable ledger rows with calculated closing balance |
-| POST | `/api/stock/reconcile` | Rebuild the `StockBalance` read model from the ledger |
-| GET | `/api/stock/batches` | Batch-level availability and expiry for FEFO dispatch |
-| GET | `/api/planning` | Production planning from approved but undispatched demand |
-| GET | `/api/tally/export` | Tally-compatible sales and purchase voucher XML |
-| POST | `/api/invoices/:id/e-invoice` | Mock e-Invoice IRN/e-Way Bill and QR payload |
-
-Supported generic resources are `users`, `products`, `customers`, `suppliers`, `inventory-items`, `bom`, `purchases`, `production-runs`, `orders`, `invoices`, `dispatches`, `payments`, `overheads`, `audit-logs`, `stock-ledger`, `stock-balances`, `credit-notes`, `reversal-entries`, `price-list` and `visits`.
-
-`GET /api/production-runs?flagged=true` returns posted runs with variance flags and is the reusable source for the production "Needs attention" list and the later owner dashboard. `/api/stock/ledger` also accepts `sourceId` and `entryId` filters for exact production-to-ledger traceability.
-
-## Data integrity decisions
-
-- Money is stored as integer paisa fields and only divided by 100 for display.
-- Quantities are stored in each item's smallest base unit; conversion is centralized in `src/lib/units.ts`.
-- Stock is ledger-first. `StockBalance` is only a rebuildable read model, never a hand-edited source of truth.
-- Period summaries calculate opening from entries before the from-date, then add in-period incoming and subtract outgoing.
-- Every ledger entry carries `sourceType` and `sourceId` pointing at the purchase, production run, dispatch, adjustment or reversal that caused it.
-- Outbound stock movements are rejected when they would make the closing balance negative unless the service call explicitly opts into a system-allowed negative movement.
-- `StockLock` serializes stock-sensitive operations; all multi-document writes run inside Mongo transactions.
-- Reorder levels drive low-stock flags in the ledger summary and both role and owner dashboards.
-- Financial documents are soft-cancelled, not deleted. Cancellations create `CreditNote` and `ReversalEntry` documents.
-- Every create, update and cancellation is captured by `AuditLog` with before/after snapshots; password hashes are excluded.
-- Authenticated user identity overwrites client-supplied actor fields before writes reach services or audit logs.
-- Invoice numbers are financial-year-scoped and generated from an atomic `Counter` increment.
-- GST uses integer paisa arithmetic and switches between CGST+SGST and IGST using customer state versus factory home state.
-- Indian state fields accept only official current GST state names, and GSTIN values must pass the 15-character format and checksum check.
-- Order approval reserves finished-goods stock; dispatch releases the matching reservation and posts the outbound ledger entry. Invoice cancellation returns dispatched stock and releases any remaining reservation.
-- Payment customer identity is derived from the invoice, not trusted from the request body.
-- Partial dispatches are independent documents; the order only moves to `dispatched` when every invoice line is fully shipped.
-- GST invoices and credit notes are generated from stored invoice lines and settings, so PDFs and reports do not hand-enter tax values.
-- There is no separate WIP collection: a production run atomically issues inputs and posts finished-goods output in one transaction.
-- Production runs snapshot the active BOM and store both planned and actual line quantities, actual output, free-form wastage and variance flags. Posted runs are immutable; reversal is the only correction path.
-- Production reversal posts offsetting entries and may explicitly allow a system correction to make finished-goods stock negative so the original run can always be preserved and reversed; no ordinary sales or dispatch flow uses that option.
-- Variance is `(actual - planned) / planned` per line and for yield, compared against the BOM tolerance (default 3%). Unit conversion uses integer base units, including cartons of packets.
-- Valuation uses weighted average cost (WAC); purchases recompute WAC and production runs snapshot the issue-time WAC.
-- Direct overheads are allocated to production runs as labour, power, gas or other. Cost per packet is `(raw material + packaging + direct overheads) ÷ actual good output`; margin is `selling price − cost per packet`, shown in rupees and percent.
-- Costing reads the stored run snapshot and overhead documents, not hand-typed figures. Historical run costs therefore stay internally consistent with the stock ledger even when later WAC changes.
-
-## Scripts
+## 8. Scripts Reference
 
 ```bash
-npm run dev              # Start the development server
-npm run build            # Production build
-npm run typecheck        # TypeScript validation
-npm test                 # Unit + integration suites against an ephemeral MongoDB replica set
-npm run test:integration # Integration files only: production posting, stock approval, sales cycle and counters
-npm run seed             # Clear app collections and load the Phase 11 benchmark fixture
-npm run benchmark        # Execute and validate the Section 5 benchmark walkthrough
-npm run reconcile:stock  # Rebuild StockBalance from StockLedgerEntry
-npm run bootstrap:users  # Upsert operator-provided users with bcrypt passwords
+npm run dev              # Launch local Next.js development server
+npm run build            # Compile production Next.js build
+npm run start            # Run production Next.js server
+npm run typecheck        # Execute TypeScript type validation
+npm test                 # Run unit and integration tests (ephemeral in-memory replica set)
+npm run test:integration # Run integration test suite only
+npm run seed             # Seed benchmark database (refuses production without --force)
+npm run benchmark        # Run full Section 5 benchmark validation suite (65 checks)
+npm run reconcile:stock  # Rebuild and verify StockBalance read model against ledger
+npm run bootstrap:users  # Upsert staff users from external JSON file
 ```
 
-## Testing
+---
 
-Phase 12 adds automated coverage for the calculations and workflows that are easiest to get subtly wrong. Unit tests cover kg/g, L/ml and carton/piece conversion including `10.5 L`, integer-paisa CGST/SGST/IGST and the benchmark ₹7,875 invoice, yield and component variance, weighted-average cost across purchases, financial-year keys, GSTIN checks, RBAC, audit diffs, report exports and the benchmark fixture itself.
+## 9. Design Note & Documentation
 
-Integration tests run the real domain services against a transaction-capable MongoDB replica set. The suite verifies that a posted production run moves the ledger atomically, flags the expected `-6%` yield and `+5%` oil variance, and produces the expected balances; that approval is blocked when finished-goods stock is insufficient; that order → invoice → dispatch → payment leaves the correct outstanding balance and reservation state; and that invoice counter increments are atomic and independent across financial years. `tests/integration/phase10.test.ts` continues to verify traceability, immutable cancellation and concurrent approval safety.
-
-`npm test` starts an ephemeral `mongodb-memory-server` replica set automatically, so no local MongoDB is required. Set `TEST_MONGODB_URI` only when you want to use a disposable external test/CI database. The GitHub Actions workflow runs lint, typecheck, the full test suite and a production build.
-
-`tests/integration/phase13.test.ts` covers FEFO allocations and cancellation returns, offline order idempotency and salesman conflicts, partial-dispatch planning and reorder alerts, Tally sales-plus-purchase export, mock e-invoice QR persistence, and salesman-scoped GPS visits.
-
-## Collections
-
-`User`, `Customer`, `Supplier`, `InventoryItem`, `Product`, `BOM`, `StockLedgerEntry`, `StockBatch`, `Purchase`, `ProductionRun`, `Order`, `Invoice`, `Dispatch`, `Payment`, `Overhead`, `AuditLog`, `Counter`, `StockLock`, `StockBalance`, `CreditNote`, `ReversalEntry`, `PriceListEntry`, `Visit` and `Setting` are defined in `src/models/index.ts`.
-
-See `docs/design-note.md` for the ER diagram and design rationale.
-
-## Current scope boundary
-
-Implemented: Phases 1–12 — data model, correctness tooling, API validation, audit trail, transactional services, purchase receipts, stock ledger engine, period summaries, traceability links, reconciliation, credentials authentication, role enforcement, role-specific route groups, role-aware dashboards, admin-facing master-data CRUD, BOM-driven production runs, planned-vs-actual variance, wastage capture, run reversal, exact ledger traceability, mobile order capture, live stock verification, GST invoicing, generated invoice PDFs, sharing, dispatch, payments, outstanding balances, credit-note cancellation, weighted-average costing, per-run direct overheads, cost-per-packet and margin reporting, read-only accounting reports, customer/product sales summaries, GST summary mapping, purchase registers, stock summary/ledger reporting, production variance reporting, receivables ageing, shared CSV/Excel/PDF exports, the read-only owner dashboard with all five Phase 9 widgets, the Phase 10 filtered audit viewer with traceability, cancellation and concurrency verification, the Phase 11 re-runnable seed plus 65-check benchmark walkthrough, and the Phase 12 unit/integration suite with ephemeral Mongo and CI.
-
-Implemented through Phase 13: offline order capture and sync, batch-number and expiry/FEFO dispatch, reorder-level low-stock alerts, production planning from pending orders, GPS visit logging, Tally-compatible export, mock e-Invoice/e-Way Bill, and a Tamil production-floor UI. Remaining work is deployment hardening and any additional offline-cache polish.
-
-Do not expose the app publicly until `NEXTAUTH_SECRET` is a strong secret, the bootstrap account set is reviewed, and HTTPS is configured.
+* **Design Note:** A structured 2-page system overview containing the Mermaid ER diagram, ledger consumption mechanics, and costing justifications is available at [`docs/design-note.md`](./docs/design-note.md).
+* **Benchmark Walkthrough Guide:** Detailed step mappings and fixture assertions are documented in [`docs/benchmark.md`](./docs/benchmark.md).
+* **Enterprise ERP Comparison:** Architectural comparison against reference manufacturing systems is documented in [`docs/reference-comparison.md`](./docs/reference-comparison.md).

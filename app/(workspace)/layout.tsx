@@ -16,7 +16,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
 
   if (isDatabaseConfigured()) {
     try {
-      const [navigation, settings] = await Promise.all([getNavigationCounts(), getSettings()]);
+      const [navigation, settings] = await Promise.all([getNavigationCounts(user), getSettings()]);
       counts = navigation;
       workspaceName = settings.factoryName ?? workspaceName;
     } catch {
@@ -25,7 +25,13 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   }
 
   return (
-    <WorkspaceShell counts={counts} workspaceName={workspaceName} userName={user.name ?? roleLabels[role]} role={role}>
+    <WorkspaceShell
+      counts={counts}
+      workspaceName={workspaceName}
+      userName={user.name ?? roleLabels[role]}
+      userEmail={user.email ?? ""}
+      role={role}
+    >
       {children}
     </WorkspaceShell>
   );

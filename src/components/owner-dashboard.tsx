@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   BarChart3, Boxes, CalendarDays, ChevronRight, ClipboardList, Factory,
-  ReceiptText, ShieldCheck, ShoppingCart, Sparkles, TriangleAlert, WalletCards,
+  ReceiptText, ShieldCheck, ShoppingCart, TriangleAlert, WalletCards,
 } from "lucide-react";
 import { formatCount, formatPaisa } from "@/src/lib/money";
 import { isDatabaseConfigured } from "@/src/lib/db";
@@ -23,7 +23,7 @@ function timeLabel(value: Date | string) {
 
 function StockList({ items, empty }: { items: OwnerStockRow[]; empty: string }) {
   if (!items.length) {
-    return <div className="owner-widget-empty"><Boxes size={17} /><span>{empty}</span></div>;
+    return <div className="owner-widget-empty"><Boxes size={17} aria-hidden="true" /><span>{empty}</span></div>;
   }
   return (
     <div className="owner-stock-list">
@@ -67,20 +67,20 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
     <main className="page-wrap owner-dashboard">
       <div className="page-heading">
         <div>
-          <p className="date-line"><CalendarDays size={15} /> {today}</p>
-          <h1>{greeting()}, {ownerName} <span className="heading-spark"><Sparkles size={20} /></span></h1>
-          <p className="subtitle">Five live signals for {snapshot?.factoryName ?? "the factory"}, read-only. Orders, stock, variance, unit cost and money owed in one place.</p>
+          <p className="date-line"><CalendarDays size={15} aria-hidden="true" /> {today}</p>
+          <h1>{greeting()}, {ownerName}</h1>
+          <p className="subtitle">Five live signals for {snapshot?.factoryName ?? "the factory"}, read-only: orders, stock, variance, unit cost, and receivables.</p>
         </div>
         <div className="heading-actions">
-          <span className="soft-pill owner-readonly-pill"><ShieldCheck size={13} /> Read-only</span>
-          <Link href="/accountant/reports" className="secondary-button"><BarChart3 size={16} /> Reports</Link>
-          <Link href="/costing" className="secondary-button"><ReceiptText size={16} /> Costing</Link>
+          <span className="soft-pill owner-readonly-pill"><ShieldCheck size={13} aria-hidden="true" /> Read-only</span>
+          <Link href="/accountant/reports" className="secondary-button"><BarChart3 size={16} aria-hidden="true" /> Reports</Link>
+          <Link href="/costing" className="secondary-button"><ReceiptText size={16} aria-hidden="true" /> Costing</Link>
         </div>
       </div>
 
       {!configured || connectionError ? (
-        <div className="setup-banner">
-          <span className="setup-icon"><ShieldCheck size={20} /></span>
+        <div className="setup-banner" role="alert">
+          <span className="setup-icon" aria-hidden="true"><ShieldCheck size={20} /></span>
           <div>
             <strong>Connect your database to go live</strong>
             <p>{connectionError || "Set MONGODB_URI in .env.local, then load factory settings and master records."}</p>
@@ -91,20 +91,20 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
       {snapshot ? (
         <>
           <div className="owner-meta">
-            <span className="soft-pill"><CalendarDays size={13} /> Today</span>
+            <span className="soft-pill"><CalendarDays size={13} aria-hidden="true" /> Today</span>
             <span className="soft-pill">Updated {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(snapshot.generatedAt))}</span>
-            <span className="soft-pill"><ShieldCheck size={13} /> Owner view</span>
+            <span className="soft-pill"><ShieldCheck size={13} aria-hidden="true" /> Owner oversight</span>
           </div>
 
           <div className="owner-widget-grid">
             <section className="panel owner-widget owner-orders-widget">
               <div className="panel-header">
-                <div><p className="eyebrow">TODAY&apos;S ORDERS</p><h2>Orders by status</h2></div>
-                <Link href="/records/orders" className="text-button">All orders <ChevronRight size={15} /></Link>
+                <h2>Orders by status</h2>
+                <Link href="/records/orders" className="text-button">All orders <ChevronRight size={15} aria-hidden="true" /></Link>
               </div>
               <div className="owner-order-kpis">
                 <div className="owner-total">
-                  <span className="metric-icon teal"><ShoppingCart size={18} /></span>
+                  <span className="metric-icon teal" aria-hidden="true"><ShoppingCart size={18} /></span>
                   <div><strong>{formatCount(snapshot.todayOrders.total)}</strong><span>orders received today</span></div>
                 </div>
                 <div className="owner-status-list">
@@ -119,7 +119,7 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
               {snapshot.todayOrders.recent.length ? (
                 <div className="table-wrap">
                   <table className="owner-compact-table">
-                    <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>TIME</th><th>VALUE</th><th>STATUS</th></tr></thead>
+                    <thead><tr><th>Order</th><th>Customer</th><th>Time</th><th>Value</th><th>Status</th></tr></thead>
                     <tbody>
                       {snapshot.todayOrders.recent.map((order) => (
                         <tr key={order.id}>
@@ -133,44 +133,44 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
                     </tbody>
                   </table>
                 </div>
-              ) : <div className="owner-widget-empty"><ClipboardList size={18} /><span>No orders received today.</span></div>}
+              ) : <div className="owner-widget-empty"><ClipboardList size={18} aria-hidden="true" /><span>No orders received today.</span></div>}
             </section>
 
             <section className="panel owner-widget owner-stock-widget">
               <div className="panel-header">
-                <div><p className="eyebrow">STOCK LEVELS</p><h2>Balances to watch</h2></div>
-                <Link href="/stock" className="icon-button" aria-label="Open stock"><ChevronRight size={17} /></Link>
+                <h2>Balances to watch</h2>
+                <Link href="/stock" className="icon-button" aria-label="Open stock ledger"><ChevronRight size={17} aria-hidden="true" /></Link>
               </div>
               <div className="owner-stock-block">
                 <div className="owner-stock-heading">
-                  <span><Boxes size={15} /> Finished goods</span>
+                  <span><Boxes size={15} aria-hidden="true" /> Finished goods</span>
                   <small>{snapshot.stock.finishedThreshold > 0 ? `Low at ${formatCount(snapshot.stock.finishedThreshold)} packets` : "No threshold yet"}</small>
                 </div>
                 <StockList items={snapshot.stock.finished} empty="No finished-goods balances yet." />
               </div>
               <div className="owner-stock-block">
                 <div className="owner-stock-heading">
-                  <span><Factory size={15} /> Raw materials &amp; packaging</span>
+                  <span><Factory size={15} aria-hidden="true" /> Raw materials &amp; packaging</span>
                   <small>Reorder levels from master data</small>
                 </div>
                 <StockList items={snapshot.stock.materials} empty="No raw-material or packaging balances yet." />
               </div>
               <div className="owner-widget-foot">
                 <span>{formatCount(snapshot.stock.lowCount)} item{snapshot.stock.lowCount === 1 ? "" : "s"} at or below threshold</span>
-                <Link href="/stock" className="text-button">Stock ledger <ChevronRight size={15} /></Link>
+                <Link href="/stock" className="text-button">Stock ledger <ChevronRight size={15} aria-hidden="true" /></Link>
               </div>
             </section>
 
             <section className="panel owner-widget owner-variance-widget">
               <div className="panel-header">
-                <div><p className="eyebrow">VARIANCE ALERTS</p><h2>Runs to review</h2></div>
-                <span className={`soft-pill ${snapshot.variance.totalFlagged ? "warn-pill" : ""}`}><TriangleAlert size={13} /> {formatCount(snapshot.variance.totalFlagged)}</span>
+                <h2>Runs to review</h2>
+                <span className={`soft-pill ${snapshot.variance.totalFlagged ? "warn-pill" : ""}`}><TriangleAlert size={13} aria-hidden="true" /> {formatCount(snapshot.variance.totalFlagged)}</span>
               </div>
               {snapshot.variance.runs.length ? (
                 <div className="owner-alert-list">
                   {snapshot.variance.runs.map((run) => (
                     <Link className="owner-alert-row" href={`/records/production-runs?record=${encodeURIComponent(run.id)}`} key={run.id}>
-                      <span className="owner-alert-icon"><TriangleAlert size={16} /></span>
+                      <span className="owner-alert-icon" aria-hidden="true"><TriangleAlert size={16} /></span>
                       <div className="owner-alert-copy">
                         <strong>{run.productName}</strong>
                         <span>{formatDate(run.runDate)} · output {formatCount(run.actualOutputQty)} / {formatCount(run.plannedOutputQty)}</span>
@@ -180,14 +180,14 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
                     </Link>
                   ))}
                 </div>
-              ) : <div className="owner-widget-empty owner-widget-ok"><ShieldCheck size={18} /><span>No flagged production runs.</span></div>}
-              <div className="owner-widget-foot"><span>Newest flagged runs first</span><Link href="/records/production-runs" className="text-button">Production <ChevronRight size={15} /></Link></div>
+              ) : <div className="owner-widget-empty owner-widget-ok"><ShieldCheck size={18} aria-hidden="true" /><span>No flagged production runs.</span></div>}
+              <div className="owner-widget-foot"><span>Newest flagged runs first</span><Link href="/records/production-runs" className="text-button">Production <ChevronRight size={15} aria-hidden="true" /></Link></div>
             </section>
 
             <section className="panel owner-widget owner-cost-widget">
               <div className="panel-header">
-                <div><p className="eyebrow">UNIT ECONOMICS</p><h2>Cost per packet</h2></div>
-                <Link href="/costing" className="text-button">Costing <ChevronRight size={15} /></Link>
+                <h2>Cost per packet</h2>
+                <Link href="/costing" className="text-button">Costing <ChevronRight size={15} aria-hidden="true" /></Link>
               </div>
               {snapshot.costs.length ? (
                 <div className="owner-cost-list">
@@ -201,17 +201,17 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
                     </Link>
                   ))}
                 </div>
-              ) : <div className="owner-widget-empty"><ReceiptText size={18} /><span>No posted run costs yet.</span></div>}
+              ) : <div className="owner-widget-empty"><ReceiptText size={18} aria-hidden="true" /><span>No posted run costs yet.</span></div>}
               <div className="owner-widget-foot"><span>Latest posted run per product</span><span className="mono">{formatCount(snapshot.costs.length)} products</span></div>
             </section>
 
             <section className="panel owner-widget owner-outstanding-widget">
               <div className="panel-header">
-                <div><p className="eyebrow">MONEY OWED</p><h2>Outstanding dues</h2></div>
-                <Link href="/accountant/reports/payments" className="text-button">Ageing report <ChevronRight size={15} /></Link>
+                <h2>Outstanding dues</h2>
+                <Link href="/accountant/reports/payments" className="text-button">Ageing report <ChevronRight size={15} aria-hidden="true" /></Link>
               </div>
               <div className="owner-outstanding-total">
-                <span className="metric-icon red"><WalletCards size={18} /></span>
+                <span className="metric-icon red" aria-hidden="true"><WalletCards size={18} /></span>
                 <div><strong>{formatPaisa(snapshot.outstanding.totalPaisa)}</strong><span>active receivables</span></div>
               </div>
               {snapshot.outstanding.customers.length ? (
@@ -223,7 +223,7 @@ export async function OwnerDashboard({ userName }: { userName: string }) {
                     </div>
                   ))}
                 </div>
-              ) : <div className="owner-widget-empty owner-widget-ok"><ShieldCheck size={18} /><span>No outstanding dues.</span></div>}
+              ) : <div className="owner-widget-empty owner-widget-ok"><ShieldCheck size={18} aria-hidden="true" /><span>No outstanding dues.</span></div>}
               <div className="owner-widget-foot"><span>Top customers by balance</span><span className="mono">{formatCount(snapshot.outstanding.customers.length)} shown</span></div>
             </section>
           </div>

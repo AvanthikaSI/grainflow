@@ -1,5 +1,6 @@
 import { ClientSession, Types } from "mongoose";
 import { AppError } from "@/src/lib/apiError";
+import { rateSubPaisaFromPurchaseRate } from "@/src/lib/costing";
 import { getFinancialYearKey, formatCreditNoteNumber, formatInvoiceNumber, nextSequence } from "@/src/lib/financial-year";
 import { calculateInvoiceTotals, calculateLineTax } from "@/src/lib/gst";
 import { connectDB } from "@/src/lib/db";
@@ -134,9 +135,10 @@ export async function approveOrder(orderId: string, actorId?: string, overrides?
     const invoiceLines: Array<Record<string, unknown>> = [];
     const updatedOrderLines: Array<Record<string, unknown>> = [];
     const stockChecks: Array<Record<string, unknown>> = [];
+    const reservations: Array<{ productId: string; qty: number }> = [];
 
     for (const line of order.lines) {
-      const product = await Product.findById(line.productId).session(session).lean();
+      const product = await Product.findById(line.productId).session(session ?? null).lean();
       if (!product) throw new AppError(404, `Product not found: ${line.productId}`);
       const override = overrideLines.find((item) => item.productId === line.productId.toString());
       const qty = override?.qty ?? line.qty;
@@ -161,8 +163,12 @@ export async function approveOrder(orderId: string, actorId?: string, overrides?
 
       const coverage = await checkStockCoverage(product._id.toString(), qty, session);
       if (!coverage.covered) throw new AppError(409, `Insufficient stock for ${product.name}`, coverage);
-      await reserveStock(product._id.toString(), qty, session);
+      reservations.push({ productId: product._id.toString(), qty });
       stockChecks.push({ ...coverage, productId: product._id, productName: product.name });
+    }
+
+    for (const reservation of reservations) {
+      await reserveStock(reservation.productId, reservation.qty, session);
     }
 
     const totals = calculateInvoiceTotals(invoiceLineInputs, intraState);
@@ -299,17 +305,21 @@ export async function dispatchInvoice(input: {
       if ((lock?.reservedBaseQty ?? 0) < line.qty) throw new AppError(409, "Order stock is not reserved for this product");
 
       const ratePaisaPerBaseUnit = Math.round(invoiceLines[index].taxableValuePaisa / invoiceLines[index].qty);
+      const rateSubPaisaPerBaseUnit = rateSubPaisaFromPurchaseRate(invoiceLines[index].taxableValuePaisa, invoiceLines[index].qty);
       const batchAllocations: Array<Record<string, unknown>> = [];
       let toAllocate = line.qty;
       const lots = await getBatchAvailability(line.productId, session);
       for (const lot of lots) {
         if (toAllocate <= 0) break;
-        const qty = Math.min(lot.remainingBaseQty, toAllocate);        await postStockMovement({
+        const qty = Math.min(lot.remainingBaseQty, toAllocate);
+        await postStockMovement({
           itemId: line.productId,
           itemKind: "finished_good",
           direction: "out",
           qtyBase: qty,
           ratePaisaPerBaseUnit,
+          rateSubPaisaPerBaseUnit,
+          totalValuePaisa: Math.round((invoiceLines[index].taxableValuePaisa * qty) / invoiceLines[index].qty),
           sourceType: "dispatch",
           sourceId: invoice._id.toString(),
           lineKey: `dispatch:${dispatchId.toString()}:${index}:batch:${lot.batchId}`,
@@ -334,6 +344,8 @@ export async function dispatchInvoice(input: {
           direction: "out",
           qtyBase: toAllocate,
           ratePaisaPerBaseUnit,
+          rateSubPaisaPerBaseUnit,
+          totalValuePaisa: Math.round((invoiceLines[index].taxableValuePaisa * toAllocate) / invoiceLines[index].qty),
           sourceType: "dispatch",
           sourceId: invoice._id.toString(),
           lineKey: `dispatch:${dispatchId.toString()}:${index}:unbatched`,
@@ -456,11 +468,24 @@ export async function cancelInvoice(invoiceId: string, actorId?: string, reason?
         }>;
         const allocations: Array<{ batchId?: { toString(): string }; batchNumber?: string; expiryDate?: Date; qty: number }> = batchAllocations.length ? batchAllocations : [{ qty: line.qty }];
         for (const [allocationIndex, allocation] of allocations.entries()) {
+          const invoiceLine = invoiceLines.find((item) => item.productId.toString() === productId);
+          const returnRatePaisa = invoiceLine && invoiceLine.qty > 0
+            ? Math.round(invoiceLine.taxableValuePaisa / invoiceLine.qty)
+            : 0;
+          const returnRateSubPaisa = invoiceLine && invoiceLine.qty > 0
+            ? rateSubPaisaFromPurchaseRate(invoiceLine.taxableValuePaisa, invoiceLine.qty)
+            : undefined;
+          const returnTotalValuePaisa = invoiceLine && invoiceLine.qty > 0
+            ? Math.round((invoiceLine.taxableValuePaisa * allocation.qty) / invoiceLine.qty)
+            : 0;
           const entry = await postStockMovement({
             itemId: productId,
             itemKind: "finished_good",
             direction: "in",
             qtyBase: allocation.qty,
+            ratePaisaPerBaseUnit: returnRatePaisa,
+            rateSubPaisaPerBaseUnit: returnRateSubPaisa,
+            totalValuePaisa: returnTotalValuePaisa,
             sourceType: "dispatch_return",
             sourceId: invoice._id.toString(),
             lineKey: `credit:${invoice._id.toString()}:${dispatch._id.toString()}:${index}:${allocationIndex}`,

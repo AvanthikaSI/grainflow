@@ -68,34 +68,55 @@ export function PlanningWorkspace() {
   }, [load]);
 
   return (
-    <div className="page-stack">
-      <section className="page-heading">
+    <main className="page-wrap">
+      <div className="page-heading">
         <div>
-          <p className="eyebrow">DEMAND &amp; MATERIAL PLANNING</p>
           <h1>Production planning</h1>
-          <p>Undispatched demand from approved and invoiced orders, finished-goods shortfalls, suggested production batches, and reorder-level alerts.</p>
+          <p className="subtitle">Undispatched demand from approved and invoiced orders, finished-goods shortfalls, suggested production batches, and reorder-level alerts.</p>
         </div>
-        <button className="secondary-button" onClick={() => void load()} disabled={loading}><RefreshCw size={14} /> Refresh</button>
-      </section>
+        <div className="heading-actions">
+          <button type="button" className="secondary-button" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={15} className={loading ? "spin" : undefined} aria-hidden="true" /> {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      </div>
 
-      {error ? <p className="form-error">{error}</p> : null}
+      {error ? <div className="inline-error" role="alert">{error}</div> : null}
 
-      <section className="metric-grid">
-        <div className="metric-card"><span className="metric-icon"><ClipboardList size={16} /></span><p>Open orders</p><strong>{formatCount(snapshot?.openOrderCount ?? 0)}</strong><small>Approved or invoiced, awaiting dispatch</small></div>
-        <div className="metric-card"><span className="metric-icon"><Factory size={16} /></span><p>Open demand</p><strong>{formatCount(snapshot?.summary.openDemandQty ?? 0)}</strong><small>After active partial dispatches</small></div>
-        <div className="metric-card"><span className="metric-icon"><Factory size={16} /></span><p>Suggested batches</p><strong>{formatCount(snapshot?.summary.suggestedBatches ?? 0)}</strong><small>Using active BOM batch output</small></div>
-        <div className="metric-card"><span className="metric-icon"><AlertTriangle size={16} /></span><p>Low-stock materials</p><strong>{formatCount(snapshot?.summary.lowStockCount ?? 0)}</strong><small>At or below reorder level</small></div>
+      <section className="metrics-grid">
+        <div className="metric-card">
+          <div className="metric-top"><span className="metric-icon teal" aria-hidden="true"><ClipboardList size={17} /></span><span className="metric-label">Open orders</span></div>
+          <div className="metric-value">{formatCount(snapshot?.openOrderCount ?? 0)}</div>
+          <div className="metric-note">Approved or invoiced, awaiting dispatch</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-top"><span className="metric-icon purple" aria-hidden="true"><Factory size={17} /></span><span className="metric-label">Open demand</span></div>
+          <div className="metric-value">{formatCount(snapshot?.summary.openDemandQty ?? 0)}</div>
+          <div className="metric-note">After active partial dispatches</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-top"><span className="metric-icon orange" aria-hidden="true"><Factory size={17} /></span><span className="metric-label">Suggested batches</span></div>
+          <div className="metric-value">{formatCount(snapshot?.summary.suggestedBatches ?? 0)}</div>
+          <div className="metric-note">Using active BOM batch output</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-top"><span className="metric-icon red" aria-hidden="true"><AlertTriangle size={17} /></span><span className="metric-label">Low-stock materials</span></div>
+          <div className="metric-value">{formatCount(snapshot?.summary.lowStockCount ?? 0)}</div>
+          <div className="metric-note">At or below reorder level</div>
+        </div>
       </section>
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">DEMAND</p><h2>Finished-goods requirements</h2></div>
+          <h2>Finished-goods requirements</h2>
           {snapshot ? <span className="soft-pill">Updated {formatDate(snapshot.generatedAt)}</span> : null}
         </div>
-        {loading && !snapshot ? <div className="loading-state"><RefreshCw className="spin" size={16} /> Loading planning data…</div> : snapshot?.demand.length ? (
+        {loading && !snapshot ? (
+          <div className="loading-state"><RefreshCw className="spin" size={16} aria-hidden="true" /> Loading planning data…</div>
+        ) : snapshot?.demand.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>PRODUCT</th><th>OPEN ORDERS</th><th>ORDERED</th><th>DISPATCHED</th><th>OPEN QTY</th><th>ON HAND</th><th>SHORTFALL</th><th>BOM</th><th>SUGGESTED RUNS</th></tr></thead>
+              <thead><tr><th>Product</th><th>Open orders</th><th>Ordered</th><th>Dispatched</th><th>Open qty</th><th>On hand</th><th>Shortfall</th><th>BOM</th><th>Suggested runs</th></tr></thead>
               <tbody>
                 {snapshot.demand.map((row) => (
                   <tr key={row.productId} className={row.shortfallQty > 0 ? "flagged-row" : ""}>
@@ -113,23 +134,28 @@ export function PlanningWorkspace() {
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><ClipboardList size={20} /></span><div><strong>No open demand</strong><p>Approved or invoiced orders with quantities still to dispatch will appear here.</p></div></div>}
+        ) : (
+          <div className="empty-state">
+            <span className="empty-icon" aria-hidden="true"><ClipboardList size={20} /></span>
+            <div><strong>No open demand</strong><p>Approved or invoiced orders with quantities still to dispatch will appear here.</p></div>
+          </div>
+        )}
       </section>
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">REORDER LEVELS</p><h2>Low-stock materials</h2></div>
-          <span className="soft-pill"><AlertTriangle size={13} /> Purchase before the next run</span>
+          <h2>Low-stock materials</h2>
+          <span className="soft-pill"><AlertTriangle size={13} aria-hidden="true" /> Purchase before the next run</span>
         </div>
         {snapshot?.lowStock.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>ITEM</th><th>KIND</th><th>ON HAND</th><th>REORDER LEVEL</th><th>SHORTFALL</th></tr></thead>
+              <thead><tr><th>Item</th><th>Kind</th><th>On hand</th><th>Reorder level</th><th>Shortfall</th></tr></thead>
               <tbody>
                 {snapshot.lowStock.map((row) => (
                   <tr key={row.itemId} className="flagged-row">
                     <td><strong>{row.name}</strong></td>
-                    <td>{row.itemKind.replaceAll("_", " ")}</td>
+                    <td className="capitalize">{row.itemKind.replaceAll("_", " ")}</td>
                     <td>{formatCount(row.closingBaseQty)} {row.baseUnit}</td>
                     <td>{formatCount(row.reorderLevel)} {row.baseUnit}</td>
                     <td><strong>{formatCount(row.shortfallQty)} {row.baseUnit}</strong></td>
@@ -138,8 +164,13 @@ export function PlanningWorkspace() {
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><Factory size={20} /></span><div><strong>Materials above reorder levels</strong><p>Low-stock inventory items will be listed here.</p></div></div>}
+        ) : (
+          <div className="empty-state">
+            <span className="empty-icon" aria-hidden="true"><Factory size={20} /></span>
+            <div><strong>Materials above reorder levels</strong><p>Low-stock inventory items will be listed here.</p></div>
+          </div>
+        )}
       </section>
-    </div>
+    </main>
   );
 }

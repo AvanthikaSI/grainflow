@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Boxes, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/src/lib/client-api";
+import { formatSubPaisaRate } from "@/src/lib/costing";
 import { formatCount } from "@/src/lib/money";
 import { formatDate } from "@/src/components/ui";
 
@@ -27,6 +28,8 @@ type LedgerRow = {
   direction: "in" | "out";
   qtyBase: number;
   ratePaisaPerBaseUnit: number;
+  rateSubPaisaPerBaseUnit?: number;
+  totalValuePaisa?: number;
   sourceType: string;
   sourceId: string;
   batchNumber?: string;
@@ -59,23 +62,45 @@ const stockTabs = [
 
 type StockTab = (typeof stockTabs)[number]["key"];
 
-function sourceHref(row: LedgerRow) {
+type SourceLinkAccess = {
+  canOpenPurchases: boolean;
+  canOpenProduction: boolean;
+  canOpenInvoices: boolean;
+  ownedInvoiceIds: string[] | null;
+};
+
+function sourceHref(row: LedgerRow, access: SourceLinkAccess) {
   const id = encodeURIComponent(row.sourceId);
-  if (row.sourceType === "purchase") return { href: `/records/purchases?record=${id}`, label: "Purchase" };
+  if (row.sourceType === "purchase") {
+    return access.canOpenPurchases ? { href: `/records/purchases?record=${id}`, label: "Purchase" } : null;
+  }
   if (row.sourceType === "production_issue" || row.sourceType === "production_output") {
-    return { href: `/records/production-runs?record=${id}`, label: "Production run" };
+    return access.canOpenProduction ? { href: `/records/production-runs?record=${id}`, label: "Production run" } : null;
   }
   if (row.sourceType === "dispatch" || row.sourceType === "dispatch_return") {
+    if (!access.canOpenInvoices) return null;
+    if (access.ownedInvoiceIds !== null && !access.ownedInvoiceIds.includes(row.sourceId)) return null;
     return { href: `/records/invoices?record=${id}`, label: "Invoice" };
   }
   if (row.sourceType === "reversal") {
-    return { href: `/records/production-runs?record=${id}`, label: "Production reversal" };
+    return access.canOpenProduction ? { href: `/records/production-runs?record=${id}`, label: "Production reversal" } : null;
   }
   return null;
 }
 
-export function StockWorkspace({ canReconcile, initialFilters }: {
+export function StockWorkspace({
+  canReconcile,
+  canOpenPurchases = true,
+  canOpenProduction = true,
+  canOpenInvoices = true,
+  ownedInvoiceIds = null,
+  initialFilters,
+}: {
   canReconcile: boolean;
+  canOpenPurchases?: boolean;
+  canOpenProduction?: boolean;
+  canOpenInvoices?: boolean;
+  ownedInvoiceIds?: string[] | null;
   initialFilters?: { itemId?: string; sourceType?: string; sourceId?: string; entryId?: string };
 }) {
   const [summary, setSummary] = useState<SummaryRow[]>([]);
@@ -162,42 +187,41 @@ export function StockWorkspace({ canReconcile, initialFilters }: {
     <main className="page-wrap">
       <div className="page-heading record-heading">
         <div>
-          <p className="eyebrow">STOCK LEDGER</p>
           <h1>Inventory control</h1>
-          <p className="subtitle">Every balance is derived from immutable ledger entries with a source document.</p>
+          <p className="subtitle">Every balance is derived from immutable ledger entries linked to a source document.</p>
         </div>
         <div className="heading-actions">
-          {canReconcile ? <button className="secondary-button" onClick={() => void reconcile()}><ShieldCheck size={16} /> Reconcile balances</button> : null}
-          <button className="primary-button" onClick={() => void load()}><RefreshCw size={16} /> Refresh</button>
+          {canReconcile ? <button type="button" className="secondary-button" onClick={() => void reconcile()}><ShieldCheck size={16} aria-hidden="true" /> Reconcile balances</button> : null}
+          <button type="button" className="primary-button" onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
         </div>
       </div>
 
-      {error ? <div className="inline-error">{error}</div> : null}
-      {message ? <div className="inline-success"><Check size={15} /> {message}</div> : null}
+      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      {message ? <div className="inline-success" role="status" aria-live="polite"><Check size={15} aria-hidden="true" /> {message}</div> : null}
       {sourceId || entryId ? (
-        <div className="inline-success">
-          <Check size={15} /> Showing ledger movements for source <span className="mono">{sourceId ? sourceId.slice(-8) : entryId?.slice(-8)}</span>
-          <button onClick={clearSourceFilter}>Clear source filter</button>
+        <div className="inline-success" role="status" aria-live="polite">
+          <Check size={15} aria-hidden="true" /> Showing ledger movements for source <span className="mono">{sourceId ? sourceId.slice(-8) : entryId?.slice(-8)}</span>
+          <button type="button" onClick={clearSourceFilter}>Clear source filter</button>
         </div>
       ) : null}
 
       <div className="stock-overview-grid">
-        <div className="panel summary-tile"><span className="eyebrow">INCOMING</span><strong>{formatCount(summary.reduce((total, row) => total + row.incomingBaseQty, 0))}</strong><small>Base units received in this period</small></div>
-        <div className="panel summary-tile"><span className="eyebrow">OUTGOING</span><strong>{formatCount(summary.reduce((total, row) => total + row.outgoingBaseQty, 0))}</strong><small>Base units issued in this period</small></div>
-        <div className="panel summary-tile"><span className="eyebrow">LOW STOCK</span><strong>{formatCount(summary.filter((row) => row.low).length)}</strong><small>Items below reorder level</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">Incoming</span><strong>{formatCount(summary.reduce((total, row) => total + row.incomingBaseQty, 0))}</strong><small>Base units received in this period</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">Outgoing</span><strong>{formatCount(summary.reduce((total, row) => total + row.outgoingBaseQty, 0))}</strong><small>Base units issued in this period</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">Low stock</span><strong>{formatCount(summary.filter((row) => row.low).length)}</strong><small>Items below reorder level</small></div>
       </div>
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">CURRENT BALANCES</p><h2>Stock summary</h2></div>
+          <h2>Stock summary</h2>
           <div className="filter-row">
             <input className="text-control" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Period from" />
             <input className="text-control" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Period to" />
           </div>
         </div>
-        <div className="stock-tabs">
+        <div className="stock-tabs" role="tablist" aria-label="Stock category">
           {stockTabs.map((stockTab) => (
-            <button key={stockTab.key} className={`stock-tab ${tab === stockTab.key ? "active" : ""}`} onClick={() => setTab(stockTab.key)}>
+            <button key={stockTab.key} type="button" role="tab" aria-selected={tab === stockTab.key} className={`stock-tab ${tab === stockTab.key ? "active" : ""}`} onClick={() => setTab(stockTab.key)}>
               {stockTab.label}
               <span>{summary.filter((row) => row.itemKind === stockTab.key).length}</span>
             </button>
@@ -206,7 +230,7 @@ export function StockWorkspace({ canReconcile, initialFilters }: {
         {visibleSummary.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>ITEM</th><th>TYPE</th><th>OPENING</th><th>IN</th><th>OUT</th><th>CLOSING</th><th>REORDER</th><th /></tr></thead>
+              <thead><tr><th>Item</th><th>Type</th><th>Opening</th><th>In</th><th>Out</th><th>Closing</th><th>Reorder</th><th><span className="sr-only">Filter</span></th></tr></thead>
               <tbody>
                 {visibleSummary.map((row) => (
                   <tr key={row.itemId}>
@@ -217,67 +241,67 @@ export function StockWorkspace({ canReconcile, initialFilters }: {
                     <td>{formatCount(row.outgoingBaseQty)}</td>
                     <td><strong>{formatCount(row.closingBaseQty)} {row.baseUnit}</strong></td>
                     <td>{row.reorderLevel ? formatCount(row.reorderLevel) : "—"}</td>
-                    <td><button className="row-action" onClick={() => setItemId(row.itemId)}>Filter <Boxes size={13} /></button></td>
+                    <td><button type="button" className="row-action" onClick={() => setItemId(row.itemId)}>Filter <Boxes size={13} aria-hidden="true" /></button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No {stockTabs.find((stockTab) => stockTab.key === tab)?.label.toLowerCase()} entries</strong><p>Post a purchase, production output or dispatch to build this section.</p></div></div>}
+        ) : <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Boxes size={20} /></span><div><strong>No {stockTabs.find((stockTab) => stockTab.key === tab)?.label.toLowerCase()} entries</strong><p>Post a purchase, production output, or dispatch to build this section.</p></div></div>}
       </section>
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">BATCH &amp; EXPIRY</p><h2>Stock by batch</h2></div>
+          <h2>Stock by batch</h2>
           <span className="soft-pill">{batches.filter((batch) => batch.remainingBaseQty > 0).length} batches with stock</span>
         </div>
         {batches.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>ITEM</th><th>BATCH</th><th>EXPIRY</th><th>RECEIVED</th><th>IN</th><th>OUT</th><th>REMAINING</th><th>STATUS</th></tr></thead>
+              <thead><tr><th>Item</th><th>Batch</th><th>Expiry</th><th>Received</th><th>In</th><th>Out</th><th>Remaining</th><th>Status</th></tr></thead>
               <tbody>
                 {batches.map((batch) => (
                   <tr key={batch.batchId} className={batch.expired && batch.remainingBaseQty > 0 ? "flagged-row" : ""}>
-                    <td><strong>{batch.itemName}</strong><small>{batch.itemKind.replaceAll("_", " ")}</small></td>
+                    <td><strong>{batch.itemName}</strong><small className="capitalize">{batch.itemKind.replaceAll("_", " ")}</small></td>
                     <td className="mono">{batch.batchNumber}</td>
                     <td>{batch.expiryDate ? formatDate(batch.expiryDate) : "—"}{batch.daysToExpiry !== null ? <small>{batch.daysToExpiry < 0 ? `${Math.abs(batch.daysToExpiry)} days overdue` : `${batch.daysToExpiry} days left`}</small> : null}</td>
                     <td>{formatDate(batch.receivedAt)}</td>
                     <td>{formatCount(batch.incomingBaseQty)}</td>
                     <td>{formatCount(batch.outgoingBaseQty)}</td>
                     <td><strong>{formatCount(batch.remainingBaseQty)} {batch.baseUnit}</strong></td>
-                    <td>{batch.expired && batch.remainingBaseQty > 0 ? <span className="status-pill bad"><i />Expired</span> : batch.remainingBaseQty > 0 ? <span className="status-pill good"><i />Available</span> : <span className="status-pill"><i />Consumed</span>}</td>
+                    <td>{batch.expired && batch.remainingBaseQty > 0 ? <span className="status-pill bad"><i />Expired</span> : batch.remainingBaseQty > 0 ? <span className="status-pill good"><i />Available</span> : <span className="status-pill neutral"><i />Consumed</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><Boxes size={20} /></span><div><strong>No batch-tracked stock</strong><p>Add a batch number and expiry date when posting a purchase or production output.</p></div></div>}
+        ) : <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Boxes size={20} /></span><div><strong>No batch-tracked stock</strong><p>Add a batch number and expiry date when posting a purchase or production output.</p></div></div>}
       </section>
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">TRACEABILITY</p><h2>Ledger entries {balance ? `· closing ${formatCount(balance.closing)}` : ""}</h2></div>
+          <h2>Ledger entries {balance ? `· closing ${formatCount(balance.closing)}` : ""}</h2>
           <div className="filter-row">
-            <select className="select-control" value={itemId} onChange={(event) => setItemId(event.target.value)}>
+            <select className="select-control" aria-label="Filter by item" value={itemId} onChange={(event) => setItemId(event.target.value)}>
               <option value="">All items</option>
               {summary.map((row) => <option key={row.itemId} value={row.itemId}>{row.name}</option>)}
             </select>
-            <select className="select-control" value={sourceType} onChange={(event) => setSourceType(event.target.value)}>
+            <select className="select-control" aria-label="Filter by source type" value={sourceType} onChange={(event) => setSourceType(event.target.value)}>
               <option value="">All sources</option>
               {sourceTypes.map((type) => <option key={type} value={type}>{type.replaceAll("_", " ")}</option>)}
             </select>
-            <input className="text-control" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-            <input className="text-control" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-            <button className="icon-button" onClick={() => void load()} aria-label="Search"><Search size={16} /></button>
+            <input className="text-control" type="date" aria-label="Ledger from date" value={from} onChange={(event) => setFrom(event.target.value)} />
+            <input className="text-control" type="date" aria-label="Ledger to date" value={to} onChange={(event) => setTo(event.target.value)} />
+            <button type="button" className="icon-button" onClick={() => void load()} aria-label="Search ledger entries"><Search size={16} aria-hidden="true" /></button>
           </div>
         </div>
         {loading ? <div className="loading-state">Loading ledger…</div> : ledger.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>DATE</th><th>ITEM</th><th>BATCH</th><th>DIRECTION</th><th>QUANTITY</th><th>RATE</th><th>SOURCE</th><th>REFERENCE</th></tr></thead>
+              <thead><tr><th>Date</th><th>Item</th><th>Batch</th><th>Direction</th><th>Quantity</th><th>Rate</th><th>Source</th><th>Reference</th></tr></thead>
               <tbody>
                 {ledger.map((row) => {
-                  const source = sourceHref(row);
+                  const source = sourceHref(row, { canOpenPurchases, canOpenProduction, canOpenInvoices, ownedInvoiceIds });
                   return (
                     <tr key={row._id}>
                       <td>{formatDate(row.createdAt)}</td>
@@ -285,7 +309,7 @@ export function StockWorkspace({ canReconcile, initialFilters }: {
                       <td>{row.batchNumber ? <span className="mono">{row.batchNumber}{row.expiryDate ? <small>Exp {formatDate(row.expiryDate)}</small> : null}</span> : "—"}</td>
                       <td><span className={`direction ${row.direction}`}>{row.direction === "in" ? "In" : "Out"}</span></td>
                       <td>{formatCount(row.qtyBase)}</td>
-                      <td>{row.ratePaisaPerBaseUnit ? `₹${(row.ratePaisaPerBaseUnit / 100).toFixed(2)}` : "—"}</td>
+                      <td>{formatSubPaisaRate(row.ratePaisaPerBaseUnit, row.rateSubPaisaPerBaseUnit)}</td>
                       <td className="capitalize">{row.sourceType.replaceAll("_", " ")}</td>
                       <td>
                         {source ? (

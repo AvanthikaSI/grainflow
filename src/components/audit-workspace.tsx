@@ -84,10 +84,9 @@ function AuditDiffDetails({ row }: { row: AuditRow }) {
     <div className="audit-diff-panel">
       <div className="audit-diff-heading">
         <div>
-          <p className="eyebrow">BEFORE / AFTER</p>
           <strong>{diff.changes.length} changed field{diff.changes.length === 1 ? "" : "s"}</strong>
         </div>
-        <span className="soft-pill"><History size={13} /> Stored snapshot</span>
+        <span className="soft-pill"><History size={13} aria-hidden="true" /> Stored snapshot</span>
       </div>
       <div className="table-wrap">
         <table className="data-table audit-diff-table">
@@ -171,19 +170,18 @@ export function AuditWorkspace({ focusId }: { focusId?: string }) {
     <main className="page-wrap">
       <div className="page-heading record-heading">
         <div>
-          <p className="eyebrow">PHASE 10 · AUDIT TRAIL</p>
           <h1>Audit trail</h1>
-          <p className="subtitle">Filter immutable before/after snapshots, including focused diffs for invoices and production runs.</p>
+          <p className="subtitle">Filter immutable before and after snapshots, including focused diffs for invoices and production runs.</p>
         </div>
         <div className="heading-actions">
-          <span className="soft-pill"><History size={14} /> Append-only history</span>
+          <span className="soft-pill"><History size={14} aria-hidden="true" /> Append-only history</span>
         </div>
       </div>
 
       <section className="panel audit-filter-panel">
         <div className="panel-header">
-          <div><p className="eyebrow">FILTER</p><h2>Find a change</h2></div>
-          <span className="soft-pill"><Filter size={13} /> Collection · document · user · date</span>
+          <h2>Find a change</h2>
+          <span className="soft-pill"><Filter size={13} aria-hidden="true" /> Collection, document, user, date</span>
         </div>
         <div className="audit-filter-grid">
           <div className="field">
@@ -223,17 +221,17 @@ export function AuditWorkspace({ focusId }: { focusId?: string }) {
           </div>
         </div>
         <div className="audit-filter-actions">
-          <button className="primary-button" onClick={apply} disabled={loading}><Filter size={15} /> Apply filters</button>
-          <button className="text-button" onClick={reset} disabled={loading}><RotateCcw size={14} /> Reset</button>
+          <button type="button" className="primary-button" onClick={apply} disabled={loading}><Filter size={15} aria-hidden="true" /> Apply filters</button>
+          <button type="button" className="text-button" onClick={reset} disabled={loading}><RotateCcw size={14} aria-hidden="true" /> Reset</button>
           <span className="audit-filter-summary">{pagination.total} event{pagination.total === 1 ? "" : "s"}{hasFilters ? " match these filters" : " recorded"}{focusedRows ? ` · ${focusedRows} focused edit${focusedRows === 1 ? "" : "s"} on this page` : ""}</span>
         </div>
       </section>
 
-      {metaError || error ? <div className="inline-error">{metaError || error}</div> : null}
+      {metaError || error ? <div className="inline-error" role="alert">{metaError || error}</div> : null}
 
       <section className="panel audit-list-panel">
         <div className="panel-header">
-          <div><p className="eyebrow">CHRONOLOGY</p><h2>Change log</h2></div>
+          <h2>Change log</h2>
           <span className="soft-pill">{loading ? "Loading…" : `Page ${pagination.page} of ${Math.max(pagination.pages, 1)}`}</span>
         </div>
 
@@ -267,8 +265,8 @@ export function AuditWorkspace({ focusId }: { focusId?: string }) {
                           {user ? <div className="audit-user-cell"><strong>{user.name ?? user.email ?? user._id}</strong>{user.role ? <small>{user.role}</small> : null}</div> : <span className="muted">System</span>}
                         </td>
                         <td className="audit-inspect-cell">
-                          <button className="text-button" onClick={() => setExpanded(open ? null : row._id)} aria-expanded={open}>
-                            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {open ? "Hide diff" : "Inspect diff"}
+                          <button type="button" className="text-button" onClick={() => setExpanded(open ? null : row._id)} aria-expanded={open}>
+                            {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} {open ? "Hide diff" : "Inspect diff"}
                           </button>
                         </td>
                       </tr>
@@ -282,9 +280,9 @@ export function AuditWorkspace({ focusId }: { focusId?: string }) {
         ) : null}
 
         <div className="audit-pagination">
-          <button className="text-button" onClick={() => setPage((current) => Math.max(current - 1, 1))} disabled={loading || page <= 1}><ChevronLeft size={14} /> Previous</button>
+          <button type="button" className="text-button" onClick={() => setPage((current) => Math.max(current - 1, 1))} disabled={loading || page <= 1}><ChevronLeft size={14} aria-hidden="true" /> Previous</button>
           <span>{pagination.total} total · 25 per page</span>
-          <button className="text-button" onClick={() => setPage((current) => Math.min(current + 1, Math.max(pagination.pages, 1)))} disabled={loading || page >= pagination.pages}><ChevronRight size={14} /> Next</button>
+          <button type="button" className="text-button" onClick={() => setPage((current) => Math.min(current + 1, Math.max(pagination.pages, 1)))} disabled={loading || page >= pagination.pages}>Next <ChevronRight size={14} aria-hidden="true" /></button>
         </div>
       </section>
     </main>

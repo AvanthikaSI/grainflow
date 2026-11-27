@@ -1,5 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { calculateCostPerPacket, calculateMarginPaisa, recomputeWeightedAverageCost } from "@/src/lib/costing";
+import {
+  calculateCostPerPacket,
+  calculateMarginPaisa,
+  RATE_SUB_PAISA_SCALE,
+  rateSubPaisaFromPurchaseRate,
+  recomputeWeightedAverageCostSubPaisa,
+  valuePaisaFromSubPaisaRate,
+} from "@/src/lib/costing";
 import { calculateLineTax } from "@/src/lib/gst";
 import { convertToBaseUnit, getConversionFactor } from "@/src/lib/units";
 import { loadSeedData, type SeedData } from "@/scripts/lib/seed-data";
@@ -51,26 +58,42 @@ describe("Phase 11 benchmark fixture", () => {
   });
 
   it("derives the expected material cost, cost per packet and margin", () => {
+    const openingRateSubPaisa = (source: SeedData["inventoryItems"][number]) => (
+      source.openingRatePaisa !== undefined
+        ? rateSubPaisaFromPurchaseRate(
+          source.openingRatePaisa,
+          getConversionFactor(source.openingRateUnit ?? source.baseUnit, {
+            baseUnit: source.baseUnit,
+            cartonSize: source.unitsPerCarton,
+          }),
+        )
+        : (source.openingRatePaisaPerBaseUnit ?? 0) * RATE_SUB_PAISA_SCALE
+    );
+
     const flour = item("flour");
     const purchase = data.benchmark.purchase.lines[0];
-    const purchasedRate = Math.round(
-      purchase.ratePaisa / getConversionFactor(purchase.unit, { baseUnit: flour.baseUnit, cartonSize: flour.unitsPerCarton }),
+    const purchasedQtyBase = toBase(purchase.qty, purchase.unit, "flour");
+    const purchasedRateSubPaisa = rateSubPaisaFromPurchaseRate(
+      purchase.ratePaisa,
+      getConversionFactor(purchase.unit, { baseUnit: flour.baseUnit, cartonSize: flour.unitsPerCarton }),
     );
-    const flourWac = recomputeWeightedAverageCost({
+    const flourWacSubPaisa = recomputeWeightedAverageCostSubPaisa({
       currentQtyBase: flour.openingQtyBase,
-      currentWeightedAverageCostPaisa: flour.openingRatePaisaPerBaseUnit,
-      purchasedQtyBase: toBase(purchase.qty, purchase.unit, "flour"),
-      purchasedRatePaisaPerBaseUnit: purchasedRate,
+      currentWeightedAverageCostSubPaisa: openingRateSubPaisa(flour),
+      purchasedQtyBase,
+      purchasedRateSubPaisaPerBaseUnit: purchasedRateSubPaisa,
+      purchasedValuePaisa: Math.round(purchase.qty * purchase.ratePaisa),
     });
 
     const materialCostPaisa = data.benchmark.production.issuedLines.reduce((total, line) => {
       const source = item(line.itemKey);
-      const rate = line.itemKey === "flour" ? flourWac : source.openingRatePaisaPerBaseUnit;
-      return total + toBase(line.qty, line.unit, line.itemKey) * rate;
+      const rateSubPaisa = line.itemKey === "flour" ? flourWacSubPaisa : openingRateSubPaisa(source);
+      return total + valuePaisaFromSubPaisaRate(toBase(line.qty, line.unit, line.itemKey), rateSubPaisa);
     }, 0);
     const overheadPaisa = data.benchmark.overheads.reduce((total, row) => total + row.amountPaisa, 0);
     const costPerPacketPaisa = calculateCostPerPacket(materialCostPaisa, overheadPaisa, data.benchmark.production.actualOutputQty);
 
+    expect(flourWacSubPaisa).toBe(43125);
     expect(materialCostPaisa).toBe(data.benchmark.expected.materialCostPaisa);
     expect(materialCostPaisa + overheadPaisa).toBe(data.benchmark.expected.totalCostPaisa);
     expect(costPerPacketPaisa).toBe(data.benchmark.expected.costPerPacketPaisa);

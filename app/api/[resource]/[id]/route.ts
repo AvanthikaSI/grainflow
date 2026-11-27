@@ -52,10 +52,25 @@ export async function GET(_: NextRequest, { params }: { params: { resource: stri
           : null;
         if (!order || String(order.salesmanId) !== actor.id) throw new AppError(403, "You can only view your own invoices");
       }
-      if (resource === "customers") {
+      if (resource === "dispatches") {
+        const invoiceId = (data as { invoiceId?: unknown }).invoiceId;
+        const invoice = invoiceId
+          ? await modelMap.invoices.findById(String(invoiceId)).select("orderId").lean() as { orderId?: unknown } | null
+          : null;
+        const order = invoice?.orderId
+          ? await modelMap.orders.findById(String(invoice.orderId)).select("salesmanId").lean() as { salesmanId?: unknown } | null
+          : null;
+        if (!order || String(order.salesmanId) !== actor.id) throw new AppError(403, "You can only view your own dispatches");
+      }
+      if (resource === "customers" || resource === "price-list") {
         const user = await modelMap.users.findById(actor.id).select("assignedCustomers").lean() as { assignedCustomers?: unknown[] } | null;
         const assigned = (user?.assignedCustomers ?? []).map(String);
-        if (assigned.length && !assigned.includes(String((data as { _id?: unknown })._id))) {
+        const customerId = resource === "customers"
+          ? String((data as { _id?: unknown })._id)
+          : (data as { customerId?: unknown }).customerId
+            ? String((data as { customerId?: unknown }).customerId)
+            : "";
+        if (assigned.length && customerId && !assigned.includes(customerId)) {
           throw new AppError(403, "This customer is not assigned to you");
         }
       }

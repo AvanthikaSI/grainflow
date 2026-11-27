@@ -53,8 +53,13 @@ const inventoryItemSchema = z.object({
   unitsPerCarton: positiveInt.optional(),
   reorderLevel: nonNegativeInt.optional(),
   openingQtyBase: nonNegativeInt,
-  openingRatePaisaPerBaseUnit: nonNegativeInt,
-});
+  openingRatePaisa: nonNegativeInt.optional(),
+  openingRateUnit: unit.optional(),
+  openingRatePaisaPerBaseUnit: nonNegativeInt.optional(),
+}).refine(
+  (item) => item.openingRatePaisa !== undefined || item.openingRatePaisaPerBaseUnit !== undefined,
+  "Each inventory item requires openingRatePaisa or openingRatePaisaPerBaseUnit",
+);
 
 const productSchema = z.object({
   key,

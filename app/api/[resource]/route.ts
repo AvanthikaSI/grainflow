@@ -22,6 +22,48 @@ type Actor = { id: string; role?: Role };
 
 const idKeys = ["customerId", "supplierId", "productId", "itemId", "invoiceId", "orderId", "salesmanId", "productionRunId"];
 const sortable = new Set(["createdAt", "updatedAt", "requestedAt", "runDate", "invoiceDate", "purchaseDate", "paidAt", "dispatchedAt", "capturedAt", "receivedAt", "at", "name"]);
+const searchableFields: Partial<Record<Resource, string[]>> = {
+  products: ["name", "sku", "hsnCode", "packSize.unit"],
+  customers: ["name", "gstin", "state", "phone"],
+  suppliers: ["name", "gstin", "state", "contact"],
+  "inventory-items": ["name", "category", "baseUnit"],
+  bom: ["version"],
+  "price-list": [],
+  purchases: ["invoiceRefNumber", "status"],
+  "production-runs": ["status"],
+  orders: ["status"],
+  invoices: ["invoiceNumber", "status"],
+  dispatches: ["status"],
+  payments: ["method", "reference"],
+  overheads: ["type", "period"],
+  visits: [],
+  "audit-logs": ["collectionName", "documentId", "action"],
+  users: ["name", "email", "username", "role", "territory"],
+};
+const searchableReferences: Partial<Record<Resource, Array<{ field: string; resource: Resource; fields: string[] }>>> = {
+  bom: [{ field: "productId", resource: "products", fields: ["name", "sku"] }],
+  "price-list": [
+    { field: "customerId", resource: "customers", fields: ["name", "phone"] },
+    { field: "productId", resource: "products", fields: ["name", "sku"] },
+  ],
+  purchases: [{ field: "supplierId", resource: "suppliers", fields: ["name", "gstin"] }],
+  "production-runs": [{ field: "productId", resource: "products", fields: ["name", "sku"] }],
+  orders: [
+    { field: "customerId", resource: "customers", fields: ["name", "phone"] },
+    { field: "salesmanId", resource: "users", fields: ["name", "email"] },
+  ],
+  invoices: [{ field: "customerId", resource: "customers", fields: ["name", "phone"] }],
+  dispatches: [{ field: "invoiceId", resource: "invoices", fields: ["invoiceNumber"] }],
+  payments: [
+    { field: "invoiceId", resource: "invoices", fields: ["invoiceNumber"] },
+    { field: "customerId", resource: "customers", fields: ["name", "phone"] },
+  ],
+  overheads: [{ field: "productionRunId", resource: "production-runs", fields: ["status"] }],
+  visits: [
+    { field: "salesmanId", resource: "users", fields: ["name", "email"] },
+    { field: "customerId", resource: "customers", fields: ["name", "phone"] },
+  ],
+};
 
 const populatePaths: Partial<Record<Resource, string[]>> = {
   products: [],
@@ -76,11 +118,28 @@ async function buildFilter(resource: Resource, request: NextRequest, actor: Acto
   }
 
   if (actor.role === "salesman" && Types.ObjectId.isValid(actor.id)) {
-    if (resource === "orders" || resource === "visits") filter.salesmanId = new Types.ObjectId(actor.id);
+    const salesmanId = new Types.ObjectId(actor.id);
+    if (resource === "orders" || resource === "visits") filter.salesmanId = salesmanId;
+    if (resource === "invoices") {
+      const orderIds = await modelMap.orders.find({ salesmanId }).distinct("_id");
+      filter.orderId = { $in: orderIds };
+    }
+    if (resource === "dispatches") {
+      const orderIds = await modelMap.orders.find({ salesmanId }).distinct("_id");
+      const invoiceIds = await modelMap.invoices.find({ orderId: { $in: orderIds } }).distinct("_id");
+      filter.invoiceId = { $in: invoiceIds };
+    }
     if (resource === "customers") {
       const user = await modelMap.users.findById(actor.id).select("assignedCustomers").lean() as { assignedCustomers?: Types.ObjectId[] } | null;
       const assigned = user?.assignedCustomers ?? [];
       if (assigned.length) filter._id = { $in: assigned };
+    }
+    if (resource === "price-list") {
+      const user = await modelMap.users.findById(actor.id).select("assignedCustomers").lean() as { assignedCustomers?: Types.ObjectId[] } | null;
+      const assigned = user?.assignedCustomers ?? [];
+      if (assigned.length) {
+        filter.$or = [{ customerId: null }, { customerId: { $exists: false } }, { customerId: { $in: assigned } }];
+      }
     }
   }
 
@@ -95,11 +154,22 @@ async function buildFilter(resource: Resource, request: NextRequest, actor: Acto
   const query = url.searchParams.get("q");
   if (query) {
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    filter.$or = [
-      { name: pattern }, { invoiceNumber: pattern }, { email: pattern }, { sku: pattern },
-      { gstin: pattern }, { state: pattern }, { hsnCode: pattern }, { category: pattern },
-      { contact: pattern }, { phone: pattern }, { type: pattern },
-    ];
+    const fields = searchableFields[resource] ?? [];
+    const searchConditions: Record<string, unknown>[] = fields.map((field) => ({ [field]: pattern }));
+    for (const reference of searchableReferences[resource] ?? []) {
+      const relatedIds = await modelMap[reference.resource]
+        .find({ $or: reference.fields.map((field) => ({ [field]: pattern })) })
+        .distinct("_id");
+      if (relatedIds.length) searchConditions.push({ [reference.field]: { $in: relatedIds } });
+    }
+    if (searchConditions.length) {
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: searchConditions }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchConditions;
+      }
+    }
   }
 
   if (resource === "audit-logs") {
@@ -131,6 +201,7 @@ export async function GET(request: NextRequest, { params }: { params: { resource
     const filter = await buildFilter(resource, request, actor);
     const Model = modelMap[resource];
     const query = Model.find(filter).sort(sort).skip((page - 1) * limit).limit(limit);
+    if (resource === "users") query.select("-passwordHash");
     for (const path of populatePaths[resource] ?? []) query.populate(path, "name invoiceNumber email sku packSize");
     const [rows, total] = await Promise.all([query.lean(), Model.countDocuments(filter)]);
     return ok({ data: rows, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
@@ -145,7 +216,10 @@ export async function POST(request: NextRequest, { params }: { params: { resourc
     const raw = await jsonBody(request);
     const schema = schemas[resource as keyof typeof schemas];
     if (!schema) throw new AppError(405, `Create is not enabled for ${resource}`);
-    const body = schema.parse(raw) as Record<string, unknown>;
+    const input = resource === "orders" && typeof raw === "object" && raw !== null
+      ? { ...raw, salesmanId: actor.id }
+      : raw;
+    const body = schema.parse(input) as Record<string, unknown>;
     if ("createdBy" in body) body.createdBy = actor.id;
     if (resource === "orders" || resource === "visits") body.salesmanId = actor.id;
 

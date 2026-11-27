@@ -12,9 +12,8 @@ export default async function ForbiddenPage() {
   return (
     <main className="auth-wrap single">
       <section className="auth-card">
-        <span className="setup-icon"><ShieldAlert size={20} /></span>
-        <p className="eyebrow">ACCESS RESTRICTED</p>
-        <h1>This area is outside your role</h1>
+        <span className="setup-icon" aria-hidden="true"><ShieldAlert size={20} /></span>
+        <h1 style={{ marginTop: "16px" }}>This area is outside your role</h1>
         <p className="subtitle">{user?.role ? `You are signed in as ${roleLabels[user.role]}.` : "Your session is no longer active."}</p>
         <div className="page-actions">
           <Link href={home} className="primary-button">Back to your workspace</Link>

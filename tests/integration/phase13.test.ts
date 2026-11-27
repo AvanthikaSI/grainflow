@@ -20,9 +20,10 @@ import {
   User,
 } from "@/src/models";
 import { generateEInvoice } from "@/src/services/einvoice.service";
+import { getDashboardSnapshot } from "@/src/services/dashboard.service";
 import { getPlanningSnapshot } from "@/src/services/planning.service";
 import { createPurchase } from "@/src/services/purchase.service";
-import { approveOrder, cancelInvoice, createOrder, dispatchInvoice } from "@/src/services/sales.service";
+import { approveOrder, cancelInvoice, createOrder, dispatchInvoice, getInvoiceDetail } from "@/src/services/sales.service";
 import { createVisit, listVisitsForSalesman } from "@/src/services/visit.service";
 
 const testUri = process.env.TEST_MONGODB_URI;
@@ -391,5 +392,49 @@ describe("Phase 13 stretch-goal coverage", () => {
       notes: "Shelf audit",
     });
     expect((visits[0].customerId as unknown as { name?: string }).name).toBe("Phase 13 Retailer");
+  }, 120000);
+
+  it("isolates salesman dashboard revenue, order counts, and invoice access per salesman", async () => {
+    const fixture = await seedBase();
+    const adminId = fixture.admin._id.toString();
+    const salesAId = fixture.salesman._id.toString();
+    const salesB = await User.create({
+      name: "Phase 13 Salesman B",
+      email: "phase13-sales-b@example.test",
+      passwordHash: "test-hash",
+      role: "salesman",
+      assignedCustomers: [],
+    });
+    const salesBId = salesB._id.toString();
+
+    await withActor(adminId, () => postOpening({
+      itemId: fixture.product._id.toString(),
+      itemKind: "finished_good",
+      qtyBase: 20,
+      actorId: adminId,
+    }));
+
+    const orderA = await withActor(salesAId, () => createOrder({
+      customerId: fixture.customer._id.toString(),
+      salesmanId: salesAId,
+      lines: [{ productId: fixture.product._id.toString(), qty: 5 }],
+    }, salesAId, "salesman"));
+    const invoiceA = await withActor(adminId, () => approveOrder(orderA._id.toString(), adminId));
+
+    const snapA = await getDashboardSnapshot({ id: salesAId, role: "salesman" });
+    const snapB = await getDashboardSnapshot({ id: salesBId, role: "salesman" });
+
+    expect(snapA.metrics.ordersToday).toBe(1);
+    expect(snapA.metrics.monthRevenuePaisa).toBe(invoiceA.totalPaisa);
+    expect(snapB.metrics.ordersToday).toBe(0);
+    expect(snapB.metrics.monthRevenuePaisa).toBe(0);
+
+    const salesBOrderIds = await Order.find({ salesmanId: salesB._id }).distinct("_id");
+    const salesBInvoices = await Invoice.find({ orderId: { $in: salesBOrderIds } }).lean();
+    expect(salesBInvoices).toHaveLength(0);
+
+    await expect(getInvoiceDetail(invoiceA._id.toString(), { id: salesBId, role: "salesman" })).rejects.toThrow(
+      "You can only view invoices for your own orders",
+    );
   }, 120000);
 });

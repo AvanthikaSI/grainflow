@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { valuePaisaFromSubPaisaRate } from "@/src/lib/costing";
 import { connectDB } from "@/src/lib/db";
 import { getStockSummary } from "@/src/lib/ledger";
 import { dateFilter, formatRangeLabel, type ReportRange } from "@/src/lib/report-dates";
@@ -99,6 +100,8 @@ type LedgerRow = {
   direction: "in" | "out";
   qtyBase: number;
   ratePaisaPerBaseUnit?: number;
+  rateSubPaisaPerBaseUnit?: number;
+  totalValuePaisa?: number;
   sourceType: string;
   sourceId: Types.ObjectId;
   lineKey?: string;
@@ -691,13 +694,18 @@ async function stockReport(range: ReportRange, generatedAt: Date): Promise<Repor
 
   const ledgerRows = entries.map((entry) => {
     const meta = summaryById.get(entry.itemId.toString());
-    const value = Math.round(Number(entry.qtyBase ?? 0) * Number(entry.ratePaisaPerBaseUnit ?? 0));
+    const qty = Number(entry.qtyBase ?? 0);
+    const value = entry.totalValuePaisa !== undefined
+      ? Number(entry.totalValuePaisa)
+      : entry.rateSubPaisaPerBaseUnit
+        ? valuePaisaFromSubPaisaRate(qty, Number(entry.rateSubPaisaPerBaseUnit))
+        : Math.round(qty * Number(entry.ratePaisaPerBaseUnit ?? 0));
     return {
       date: dateValue(entry.createdAt),
       item: meta?.name ?? "Item",
       category: categoryLabel(entry.itemKind),
       direction: entry.direction === "in" ? "In" : "Out",
-      qty: Number(entry.qtyBase ?? 0),
+      qty,
       unit: meta?.baseUnit ?? "unit",
       rate: Number(entry.ratePaisaPerBaseUnit ?? 0),
       value,

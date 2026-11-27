@@ -1,5 +1,7 @@
 import { ClientSession, Types } from "mongoose";
 import { AppError } from "@/src/lib/apiError";
+import { paisaFromRateSubPaisa, valuePaisaFromSubPaisaRate } from "@/src/lib/costing";
+import { supportsTransactions } from "@/src/lib/transactions";
 import { InventoryItem, Product, StockBalance, StockBatch, StockLedgerEntry, StockLock } from "@/src/models";
 
 const sourceTypes = ["opening_balance", "purchase", "production_issue", "production_output", "dispatch", "dispatch_return", "adjustment", "reversal"] as const;
@@ -10,6 +12,8 @@ export type StockMovementInput = {
   direction: "in" | "out";
   qtyBase: number;
   ratePaisaPerBaseUnit?: number;
+  rateSubPaisaPerBaseUnit?: number;
+  totalValuePaisa?: number;
   sourceType: (typeof sourceTypes)[number];
   sourceId: string;
   lineKey?: string;
@@ -96,20 +100,20 @@ export async function getLedger(input: {
   return { rows, total, page, limit, pages: Math.ceil(total / limit) };
 }
 
-async function lockStockItem(itemId: string, session: ClientSession) {
+async function lockStockItem(itemId: string, session?: ClientSession) {
   return StockLock.findOneAndUpdate(
     { itemId: objectId(itemId) },
     { $inc: { version: 1 } },
-    { upsert: true, returnDocument: "after", session },
+    { upsert: true, returnDocument: "after", ...(session ? { session } : {}) },
   );
 }
 
-export async function reserveStock(itemId: string, qtyBase: number, session: ClientSession) {
+export async function reserveStock(itemId: string, qtyBase: number, session?: ClientSession) {
   await lockStockItem(itemId, session);
   const lock = await StockLock.findOneAndUpdate(
     { itemId: objectId(itemId) },
     { $inc: { reservedBaseQty: qtyBase } },
-    { upsert: true, returnDocument: "after", session },
+    { upsert: true, returnDocument: "after", ...(session ? { session } : {}) },
   );
   const balance = await getClosingBalance(itemId, undefined, session);
   const available = balance.closing - (lock?.reservedBaseQty ?? 0);
@@ -119,11 +123,11 @@ export async function reserveStock(itemId: string, qtyBase: number, session: Cli
   return { available, reserved: lock?.reservedBaseQty ?? 0 };
 }
 
-export async function releaseStock(itemId: string, qtyBase: number, session: ClientSession) {
+export async function releaseStock(itemId: string, qtyBase: number, session?: ClientSession) {
   const lock = await StockLock.findOneAndUpdate(
     { itemId: objectId(itemId) },
     { $inc: { reservedBaseQty: -qtyBase }, $set: { updatedAt: new Date() } },
-    { returnDocument: "after", session },
+    { returnDocument: "after", ...(session ? { session } : {}) },
   );
   if ((lock?.reservedBaseQty ?? 0) < 0) {
     throw new AppError(409, "Cannot release more stock than was reserved");
@@ -152,7 +156,9 @@ export async function postStockMovement(input: StockMovementInput) {
   const batchId = input.batchId ? objectId(input.batchId) : undefined;
 
   if (input.direction === "out") {
-    if (!input.session) throw new AppError(500, "Outbound stock movements must run inside a transaction");
+    if (!input.session && (await supportsTransactions())) {
+      throw new AppError(500, "Outbound stock movements must run inside a transaction");
+    }
     await lockStockItem(input.itemId, input.session);
     const balance = await getClosingBalance(input.itemId, undefined, input.session);
     if (!input.allowNegative && balance.closing < input.qtyBase) {
@@ -161,12 +167,21 @@ export async function postStockMovement(input: StockMovementInput) {
   }
 
   try {
+    const rateSubPaisa = input.rateSubPaisaPerBaseUnit;
+    const ratePaisa = input.ratePaisaPerBaseUnit
+      ?? (rateSubPaisa !== undefined ? paisaFromRateSubPaisa(rateSubPaisa) : 0);
+    const totalValuePaisa = input.totalValuePaisa
+      ?? (rateSubPaisa !== undefined
+        ? valuePaisaFromSubPaisaRate(input.qtyBase, rateSubPaisa)
+        : Math.round(input.qtyBase * ratePaisa));
     const created = await StockLedgerEntry.create([{
       itemId,
       itemKind: input.itemKind,
       direction: input.direction,
       qtyBase: input.qtyBase,
-      ratePaisaPerBaseUnit: input.ratePaisaPerBaseUnit ?? 0,
+      ratePaisaPerBaseUnit: ratePaisa,
+      rateSubPaisaPerBaseUnit: rateSubPaisa,
+      totalValuePaisa,
       sourceType: input.sourceType,
       sourceId,
       lineKey: input.lineKey,
@@ -174,7 +189,7 @@ export async function postStockMovement(input: StockMovementInput) {
       batchNumber: input.batchNumber,
       expiryDate: input.expiryDate,
       createdBy: input.createdBy ? objectId(input.createdBy) : undefined,
-    }], { session: input.session });
+    }], input.session ? { session: input.session } : {});
     return created[0];
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
@@ -443,7 +458,11 @@ export async function getInventoryValuationPaisa() {
       $group: {
         _id: { itemId: "$itemId", direction: "$direction" },
         qty: { $sum: "$qtyBase" },
-        value: { $sum: { $multiply: ["$qtyBase", "$ratePaisaPerBaseUnit"] } },
+        value: {
+          $sum: {
+            $ifNull: ["$totalValuePaisa", { $multiply: ["$qtyBase", "$ratePaisaPerBaseUnit"] }],
+          },
+        },
       },
     },
   ]);

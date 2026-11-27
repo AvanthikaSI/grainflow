@@ -13,6 +13,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await connectDB();
     const actor = await requireApiAccess("invoices.cancel");
     const body = await jsonBody(request).catch(() => ({})) as { reason?: string };
-    return withActor(actor.id, () => cancelInvoice(params.id, actor.id, body.reason));
+    return ok(await withActor(actor.id, () => cancelInvoice(params.id, actor.id, body.reason)));
   });
 }

@@ -1,3 +1,4 @@
+import { formatSubPaisaRate } from "@/src/lib/costing";
 import { formatCount, formatPaisa } from "@/src/lib/money";
 import { getNestedValue, type ColumnConfig } from "@/src/lib/resource-config";
 
@@ -29,6 +30,9 @@ function displayName(value: unknown) {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value === "object") {
     const doc = value as Record<string, unknown>;
+    if (doc.value !== undefined && doc.value !== null && doc.value !== "") {
+      return `${doc.value}${doc.unit ? ` ${doc.unit}` : ""}`;
+    }
     return String(doc.name ?? doc.invoiceNumber ?? doc.sku ?? shortId(doc._id ?? doc));
   }
   return String(value);
@@ -53,6 +57,10 @@ export function formatCell(row: Record<string, unknown>, column: ColumnConfig) {
   switch (column.format) {
     case "paisa":
       return typeof raw === "number" ? formatPaisa(raw) : String(raw);
+    case "unitRate": {
+      const subPaisa = getNestedValue(row, "weightedAverageCostSubPaisa");
+      return formatSubPaisaRate(typeof raw === "number" ? raw : Number(raw), typeof subPaisa === "number" ? subPaisa : undefined);
+    }
     case "date":
       return formatDate(raw);
     case "count": {

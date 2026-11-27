@@ -1,8 +1,13 @@
 import { ClientSession, Types } from "mongoose";
 import { AppError } from "@/src/lib/apiError";
-import { calculateCostPerPacket } from "@/src/lib/costing";
+import {
+  calculateCostPerPacket,
+  paisaFromRateSubPaisa,
+  RATE_SUB_PAISA_SCALE,
+  valuePaisaFromSubPaisaRate,
+} from "@/src/lib/costing";
 import { connectDB } from "@/src/lib/db";
-import { postStockMovement } from "@/src/lib/ledger";
+import { getClosingBalance, postStockMovement } from "@/src/lib/ledger";
 import { withTransaction } from "@/src/lib/transactions";
 import { convertToBaseUnit, type Unit, type UnitDefinition } from "@/src/lib/units";
 import { computeRunVariance } from "@/src/lib/variance";
@@ -42,6 +47,7 @@ type InventoryRecord = {
   baseUnit: string;
   unitsPerCarton?: number;
   weightedAverageCostPaisa?: number;
+  weightedAverageCostSubPaisa?: number;
   isActive?: boolean;
 };
 
@@ -54,6 +60,8 @@ type StoredIssuedLine = {
   qtyBase: number;
   plannedQtyBase?: number;
   ratePaisaPerBaseUnit?: number;
+  rateSubPaisaPerBaseUnit?: number;
+  costPaisa?: number;
   variancePct?: number;
   flagged?: boolean;
   flagReason?: string;
@@ -226,7 +234,10 @@ export async function createProductionRun(input: {
       const issued = issuedById.get(line.item._id.toString());
       if (!issued) throw new AppError(400, `Missing actual quantity for ${line.item.name}`);
       const varianceLine = variance.lines[index];
-      const costPaisa = varianceLine.actualQtyBase * (line.item.weightedAverageCostPaisa ?? 0);
+      const rateSubPaisaPerBaseUnit = line.item.weightedAverageCostSubPaisa
+        ?? (line.item.weightedAverageCostPaisa ?? 0) * RATE_SUB_PAISA_SCALE;
+      const ratePaisaPerBaseUnit = paisaFromRateSubPaisa(rateSubPaisaPerBaseUnit);
+      const costPaisa = valuePaisaFromSubPaisaRate(varianceLine.actualQtyBase, rateSubPaisaPerBaseUnit);
       return {
         itemId: line.item._id,
         itemName: line.item.name,
@@ -235,7 +246,8 @@ export async function createProductionRun(input: {
         unit: issued.unit,
         qtyBase: varianceLine.actualQtyBase,
         plannedQtyBase: varianceLine.plannedQtyBase,
-        ratePaisaPerBaseUnit: line.item.weightedAverageCostPaisa ?? 0,
+        ratePaisaPerBaseUnit,
+        rateSubPaisaPerBaseUnit,
         costPaisa,
         variancePct: varianceLine.variancePct,
         flagged: varianceLine.flagged,
@@ -250,22 +262,39 @@ export async function createProductionRun(input: {
     const runId = new Types.ObjectId();
     const outputBatchNumber = input.outputBatchNumber?.trim() || undefined;
     let outputBatchId: Types.ObjectId | undefined;
+    const sessionOpts = session ? { session } : {};
 
-    if (input.status !== "draft" && outputBatchNumber) {
-      const existing = await StockBatch.findOne({ itemId: plan.product._id, batchNumber: outputBatchNumber }).session(session).lean();
-      if (existing) throw new AppError(409, `Output batch ${outputBatchNumber} already exists for ${plan.product.name}`);
-      outputBatchId = new Types.ObjectId();
-      await StockBatch.create([{
-        _id: outputBatchId,
-        itemId: plan.product._id,
-        itemKind: "finished_good",
-        batchNumber: outputBatchNumber,
-        expiryDate: input.outputExpiryDate,
-        sourceType: "production_output",
-        sourceId: runId,
-        receivedAt: input.runDate,
-        createdBy: actorId ? new Types.ObjectId(actorId) : undefined,
-      }], { session });
+    if (input.status !== "draft") {
+      if (outputBatchNumber) {
+        const existing = await StockBatch.findOne({ itemId: plan.product._id, batchNumber: outputBatchNumber }).session(session ?? null).lean();
+        if (existing) throw new AppError(409, `Output batch ${outputBatchNumber} already exists for ${plan.product.name}`);
+      }
+      // Verify all issued raw-material/packaging balances upfront so standalone MongoDB
+      // never writes partial ledger entries if a later component has insufficient stock.
+      for (const line of issuedLines) {
+        const balance = await getClosingBalance(line.itemId.toString(), undefined, session);
+        if (balance.closing < line.qtyBase) {
+          throw new AppError(409, `Insufficient stock for ${line.itemName}`, {
+            itemId: line.itemId.toString(),
+            available: balance.closing,
+            requested: line.qtyBase,
+          });
+        }
+      }
+      if (outputBatchNumber) {
+        outputBatchId = new Types.ObjectId();
+        await StockBatch.create([{
+          _id: outputBatchId,
+          itemId: plan.product._id,
+          itemKind: "finished_good",
+          batchNumber: outputBatchNumber,
+          expiryDate: input.outputExpiryDate,
+          sourceType: "production_output",
+          sourceId: runId,
+          receivedAt: input.runDate,
+          createdBy: actorId ? new Types.ObjectId(actorId) : undefined,
+        }], sessionOpts);
+      }
     }
 
     if (input.status !== "draft") {
@@ -277,6 +306,8 @@ export async function createProductionRun(input: {
           direction: "out",
           qtyBase: line.qtyBase,
           ratePaisaPerBaseUnit: line.ratePaisaPerBaseUnit,
+          rateSubPaisaPerBaseUnit: line.rateSubPaisaPerBaseUnit,
+          totalValuePaisa: line.costPaisa,
           sourceType: "production_issue",
           sourceId: runId.toString(),
           lineKey: `production:${runId.toString()}:issue:${index}`,
@@ -285,12 +316,16 @@ export async function createProductionRun(input: {
         });
       }
 
+      const totalRunCostPaisa = materialCostPaisa + overheadPaisa;
+      const outputRateSubPaisa = Math.round((totalRunCostPaisa * RATE_SUB_PAISA_SCALE) / input.actualOutputQty);
       await postStockMovement({
         itemId: plan.product._id.toString(),
         itemKind: "finished_good",
         direction: "in",
         qtyBase: input.actualOutputQty,
         ratePaisaPerBaseUnit: costPerPacketPaisa,
+        rateSubPaisaPerBaseUnit: outputRateSubPaisa,
+        totalValuePaisa: totalRunCostPaisa,
         sourceType: "production_output",
         sourceId: runId.toString(),
         lineKey: `production:${runId.toString()}:output`,
@@ -397,6 +432,8 @@ export async function reverseProductionRun(runId: string, actorId?: string) {
         direction: "in",
         qtyBase: line.qtyBase,
         ratePaisaPerBaseUnit: line.ratePaisaPerBaseUnit ?? 0,
+        rateSubPaisaPerBaseUnit: line.rateSubPaisaPerBaseUnit,
+        totalValuePaisa: line.costPaisa,
         sourceType: "reversal",
         sourceId: run._id.toString(),
         lineKey: `reverse-production:${run._id.toString()}:issue:${index}`,
@@ -442,7 +479,7 @@ export async function reverseProductionRun(runId: string, actorId?: string) {
   });
 }
 
-async function resolveItemKind(itemId: string, session: ClientSession): Promise<StockItemKind> {
-  const item = await InventoryItem.findById(itemId).session(session).lean();
+async function resolveItemKind(itemId: string, session?: ClientSession): Promise<StockItemKind> {
+  const item = await InventoryItem.findById(itemId).session(session ?? null).lean();
   return item?.category ?? "raw_material";
 }

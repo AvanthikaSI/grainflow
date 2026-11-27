@@ -70,4 +70,33 @@ describe("role based access", () => {
     expect(canAccess("admin", "audit-logs.update")).toBe(false);
     expect(canAccess("admin", "audit-logs.delete")).toBe(false);
   });
+
+  it("enforces role boundaries across production, accountant, salesman, and admin", () => {
+    // Purchases create ledger entries and weighted average costs, so in-place update is disabled.
+    expect(canAccess("admin", "purchases.update")).toBe(false);
+    expect(canAccess("production", "purchases.update")).toBe(false);
+
+    // Production stays isolated from commercial sales, customer PII, and financial ledgers.
+    expect(canAccess("production", "orders.read")).toBe(false);
+    expect(canAccess("production", "invoices.read")).toBe(false);
+    expect(canAccess("production", "payments.read")).toBe(false);
+    expect(canAccess("production", "customers.read")).toBe(false);
+    expect(canAccess("production", "users.read")).toBe(false);
+
+    // Accountant can handle payments/e-invoices/overheads/reports, not operational stock or order mutations.
+    expect(canAccess("accountant", "invoices.einvoice")).toBe(true);
+    expect(canAccess("accountant", "overheads.update")).toBe(true);
+    expect(canAccess("accountant", "tally.export")).toBe(true);
+    expect(canAccess("accountant", "orders.approve")).toBe(false);
+    expect(canAccess("accountant", "dispatches.create")).toBe(false);
+    expect(canAccess("accountant", "production-runs.create")).toBe(false);
+    expect(canAccess("accountant", "settings.update")).toBe(false);
+
+    // Salesman cannot read factory-wide financial, purchase, production, or user administration resources.
+    expect(canAccess("salesman", "purchases.read")).toBe(false);
+    expect(canAccess("salesman", "production-runs.read")).toBe(false);
+    expect(canAccess("salesman", "payments.read")).toBe(false);
+    expect(canAccess("salesman", "credit-notes.read")).toBe(false);
+    expect(canAccess("salesman", "users.read")).toBe(false);
+  });
 });

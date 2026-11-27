@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withActor } from "@/src/lib/audit";
 import { connectDB } from "@/src/lib/db";
-import { getClosingBalance } from "@/src/lib/ledger";
+import { getClosingBalance, postStockMovement } from "@/src/lib/ledger";
 import { verifyAllLedgerTraceability } from "@/src/lib/traceability";
 import {
   AuditLog,
@@ -248,5 +248,62 @@ integration("Phase 10 audit hardening", () => {
     expect(await Order.countDocuments({ status: "submitted" })).toBe(1);
     expect(await Dispatch.countDocuments()).toBe(0);
     expect(await Purchase.countDocuments()).toBe(1);
+  }, 60000);
+
+  it("supports production runs, salesman orders, approval and dispatch on standalone MongoDB without transactions", async () => {
+    const prevDisable = process.env.DISABLE_MONGO_TRANSACTIONS;
+    process.env.DISABLE_MONGO_TRANSACTIONS = "1";
+    try {
+      const fixture = await seedStockAndMasters();
+      const adminId = fixture.admin._id.toString();
+      const salesmanId = fixture.salesman._id.toString();
+
+      // Finished goods produced cleanly even though withTransaction passes session = undefined.
+      expect((await getClosingBalance(fixture.product._id.toString())).closing).toBe(100);
+
+      // Atomic pre-check prevents partial writes when an issued component is short on standalone MongoDB.
+      const ledgerBefore = await StockLedgerEntry.countDocuments();
+      const runsBefore = await ProductionRun.countDocuments();
+      await expect(withActor(adminId, () => createProductionRun({
+        productId: fixture.product._id.toString(),
+        runDate: new Date(),
+        issuedLines: [
+          { itemId: fixture.raw._id.toString(), qty: 1, unit: "kg" },
+          { itemId: fixture.packaging._id.toString(), qty: 99999, unit: "piece" },
+        ],
+        actualOutputQty: 100,
+        status: "posted",
+      }, adminId))).rejects.toThrow(/Insufficient stock/);
+      expect(await StockLedgerEntry.countDocuments()).toBe(ledgerBefore);
+      expect(await ProductionRun.countDocuments()).toBe(runsBefore);
+
+      // Salesman places order, admin approves & dispatches cleanly without replica-set transactions.
+      const order = await withActor(salesmanId, () => createOrder({
+        customerId: fixture.customer._id.toString(),
+        salesmanId,
+        lines: [{ productId: fixture.product._id.toString(), qty: 15 }],
+      }, salesmanId, "salesman"));
+      expect(order.status).toBe("submitted");
+
+      const invoice = await withActor(adminId, () => approveOrder(order._id.toString(), adminId));
+      const dispatch = await withActor(adminId, () => dispatchInvoice({ invoiceId: invoice._id.toString() }, adminId));
+      expect(dispatch.status).toBe("active");
+      expect((await getClosingBalance(fixture.product._id.toString())).closing).toBe(85);
+    } finally {
+      if (prevDisable === undefined) delete process.env.DISABLE_MONGO_TRANSACTIONS;
+      else process.env.DISABLE_MONGO_TRANSACTIONS = prevDisable;
+    }
+  }, 60000);
+
+  it("still enforces explicit session on replica-set outbound movements when called outside withTransaction", async () => {
+    const fixture = await seedStockAndMasters();
+    await expect(postStockMovement({
+      itemId: fixture.product._id.toString(),
+      itemKind: "finished_good",
+      direction: "out",
+      qtyBase: 5,
+      sourceType: "adjustment",
+      sourceId: fixture.product._id.toString(),
+    })).rejects.toThrow(/Outbound stock movements must run inside a transaction/);
   }, 60000);
 });

@@ -46,6 +46,7 @@ const inventoryItemSchema = new Schema({
   unitsPerCarton: { type: Number, min: 1 },
   reorderLevel: { type: Number, min: 0, default: 0 },
   weightedAverageCostPaisa: { type: Number, min: 0, default: 0 },
+  weightedAverageCostSubPaisa: { type: Number, min: 0 },
   costUpdatedAt: Date,
   isActive: { type: Boolean, default: true },
 }, { timestamps });
@@ -88,6 +89,8 @@ const ledgerSchema = new Schema({
   direction: { type: String, enum: ["in", "out"], required: true },
   qtyBase: { type: Number, required: true, min: 1 },
   ratePaisaPerBaseUnit: { type: Number, min: 0, default: 0 },
+  rateSubPaisaPerBaseUnit: { type: Number, min: 0 },
+  totalValuePaisa: { type: Number, min: 0 },
   sourceType: {
     type: String,
     enum: ["opening_balance", "purchase", "production_issue", "production_output", "dispatch", "dispatch_return", "adjustment", "reversal"],
@@ -115,6 +118,7 @@ const purchaseSchema = new Schema({
     qtyBase: { type: Number, required: true, min: 1 },
     ratePaisa: { type: Number, required: true, min: 0 },
     ratePaisaPerBaseUnit: { type: Number, required: true, min: 0 },
+    rateSubPaisaPerBaseUnit: { type: Number, min: 0 },
     batchId: { type: Schema.Types.ObjectId, ref: "StockBatch" },
     batchNumber: { type: String, trim: true },
     expiryDate: Date,
@@ -154,6 +158,7 @@ const productionRunSchema = new Schema({
     qtyBase: { type: Number, required: true, min: 1 },
     plannedQtyBase: Number,
     ratePaisaPerBaseUnit: Number,
+    rateSubPaisaPerBaseUnit: Number,
     costPaisa: Number,
     variancePct: Number,
     flagged: Boolean,
@@ -373,6 +378,29 @@ const visitSchema = new Schema({
 visitSchema.index({ salesmanId: 1, capturedAt: -1 });
 visitSchema.index({ customerId: 1, capturedAt: -1 });
 
+const chatSessionSchema = new Schema({
+  userId: ref("User"),
+  title: { type: String, trim: true, default: "New chat" },
+  role: { type: String, enum: ["salesman", "admin", "production", "accountant", "owner"], required: true },
+  // Persisted interaction state so a conversation can pause for a clarifying question or a
+  // confirmation and resume with full context on the next request.
+  pending: Schema.Types.Mixed,
+  lastToolAt: Date,
+}, { timestamps: true });
+chatSessionSchema.index({ userId: 1, role: 1, updatedAt: -1 });
+
+const chatMessageSchema = new Schema({
+  sessionId: ref("ChatSession"),
+  role: { type: String, enum: ["user", "assistant", "tool", "system"], required: true },
+  content: { type: String, default: "" },
+  toolCalls: Schema.Types.Mixed,
+  toolCallId: String,
+  name: String,
+  // Distinguishes ordinary chat text from structured answers / confirmations.
+  meta: Schema.Types.Mixed,
+}, { timestamps: true });
+chatMessageSchema.index({ sessionId: 1, createdAt: 1 });
+
 const auditedSchemas = [
   userSchema, customerSchema, supplierSchema, inventoryItemSchema, productSchema, bomSchema,
   ledgerSchema, purchaseSchema, productionRunSchema, orderSchema, invoiceSchema, dispatchSchema,
@@ -405,6 +433,8 @@ export const PriceListEntry = models.PriceListEntry || mongoose.model("PriceList
 export const Setting = models.Setting || mongoose.model("Setting", settingSchema);
 export const StockBatch = models.StockBatch || mongoose.model("StockBatch", stockBatchSchema);
 export const Visit = models.Visit || mongoose.model("Visit", visitSchema);
+export const ChatSession = models.ChatSession || mongoose.model("ChatSession", chatSessionSchema);
+export const ChatMessage = models.ChatMessage || mongoose.model("ChatMessage", chatMessageSchema);
 
 export const modelMap = {
   users: User,
@@ -429,4 +459,6 @@ export const modelMap = {
   settings: Setting,
   "stock-batches": StockBatch,
   visits: Visit,
+  "chat-sessions": ChatSession,
+  "chat-messages": ChatMessage,
 } as const;

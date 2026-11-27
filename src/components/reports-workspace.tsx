@@ -60,7 +60,7 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
 
   const apply = () => {
     if (from && to && from > to) {
-      setError("The from date must not be after the to date");
+      setError("The from date must not be after the to date.");
       return;
     }
     void loadReport(initial, { from, to });
@@ -85,12 +85,11 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
     <main className="page-wrap">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">ACCOUNTS &amp; AUDIT</p>
           <h1>{definition.title}</h1>
           <p className="subtitle">{definition.subtitle}</p>
         </div>
         <div className="heading-actions">
-          <button className="secondary-button" onClick={refresh} disabled={loading}><RefreshCw size={16} /> Refresh</button>
+          <button type="button" className="secondary-button" onClick={refresh} disabled={loading}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
           {report ? exportLinks.map((link) => (
             <a
               key={link.format}
@@ -98,24 +97,24 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
               href={queryFor(initial, link.format, applied.from, applied.to)}
               download
             >
-              <link.icon size={16} /> {link.label}
+              <link.icon size={16} aria-hidden="true" /> {link.label}
             </a>
           )) : null}
           <a className="secondary-button" href={`/api/tally/export?${new URLSearchParams({ from: applied.from, to: applied.to }).toString()}`} download>
-            <Download size={16} /> Tally XML
+            <Download size={16} aria-hidden="true" /> Tally XML
           </a>
         </div>
       </div>
 
       <div className="report-tabs" role="navigation" aria-label="Reports">
         {reportKeys.map((key) => (
-          <Link key={key} href={`/accountant/reports/${key}`} className={`report-tab ${initial === key ? "active" : ""}`}>
+          <Link key={key} href={`/accountant/reports/${key}`} className={`report-tab ${initial === key ? "active" : ""}`} aria-current={initial === key ? "page" : undefined}>
             {reportDefinitions[key].label}
           </Link>
         ))}
       </div>
 
-      {error ? <div className="inline-error">{error}</div> : null}
+      {error ? <div className="inline-error" role="alert">{error}</div> : null}
 
       <ReportDateRange
         from={from}
@@ -130,15 +129,15 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
       {report ? (
         <>
           <div className="report-meta">
-            <span className="soft-pill"><BarChart3 size={13} /> {report.rangeLabel}</span>
+            <span className="soft-pill"><BarChart3 size={13} aria-hidden="true" /> {report.rangeLabel}</span>
             <span className="soft-pill">Generated {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(report.generatedAt))}</span>
-            <span className="soft-pill"><Download size={13} /> CSV, Excel and PDF</span>
+            <span className="soft-pill"><Download size={13} aria-hidden="true" /> CSV, Excel, and PDF</span>
           </div>
 
           <div className="report-summary-grid">
             {report.summary.map((item) => (
               <div className="metric-card" key={item.label}>
-                <p className="eyebrow">{item.label}</p>
+                <p>{item.label}</p>
                 <div className="metric-value">{formatReportCell(item.value, item.format ?? "text")}</div>
                 {item.note ? <div className="metric-note">{item.note}</div> : null}
               </div>
@@ -149,7 +148,6 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
             <section className="panel table-panel report-section" key={section.key}>
               <div className="table-toolbar">
                 <div>
-                  <p className="eyebrow">REPORT TABLE</p>
                   <h2>{section.title}</h2>
                   {section.description ? <p className="panel-copy">{section.description}</p> : null}
                 </div>
@@ -183,7 +181,7 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
                 </div>
               ) : (
                 <div className="empty-state">
-                  <span className="empty-icon"><BarChart3 size={20} /></span>
+                  <span className="empty-icon" aria-hidden="true"><BarChart3 size={20} /></span>
                   <div><strong>No rows in this range</strong><p>Change the date range or post the underlying transactions to populate this report.</p></div>
                 </div>
               )}
@@ -191,7 +189,7 @@ export function ReportsWorkspace({ reportKey }: { reportKey: string }) {
           ))}
 
           <section className="panel report-notes-panel">
-            <div className="panel-header"><div><p className="eyebrow">AUDIT NOTES</p><h2>Method and report rules</h2></div></div>
+            <div className="panel-header"><h2>Method and report rules</h2></div>
             <ul className="report-notes">
               {report.notes.map((note) => <li key={note}>{note}</li>)}
             </ul>

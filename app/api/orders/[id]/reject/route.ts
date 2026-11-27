@@ -13,6 +13,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await connectDB();
     const actor = await requireApiAccess("orders.reject");
     const body = await jsonBody(request).catch(() => ({})) as { reason?: string };
-    return withActor(actor.id, () => rejectOrder(params.id, actor.id, body.reason));
+    return ok(await withActor(actor.id, () => rejectOrder(params.id, actor.id, body.reason)));
   });
 }

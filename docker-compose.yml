@@ -1,0 +1,64 @@
+version: "3.8"
+
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: grainflow-mongo
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: >
+        mongosh --eval '
+          try {
+            rs.status();
+          } catch (err) {
+            rs.initiate({
+              _id: "rs0",
+              members: [{ _id: 0, host: "mongo:27017" }]
+            });
+          }
+        '
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 2s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: grainflow-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - MONGODB_URI=mongodb://mongo:27017/grainflow?replicaSet=rs0
+      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=grainflow-production-evaluator-secret-key-32chars
+      - DEMO_LOGIN_ENABLED=true
+      - DEMO_LOGIN_PASSWORD=Grainflow@123
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo-seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: grainflow-seed
+    command: ["npm", "run", "seed", "--", "--force"]
+    environment:
+      - NODE_ENV=production
+      - MONGODB_URI=mongodb://mongo:27017/grainflow?replicaSet=rs0
+      - SEED_PASSWORD=Grainflow@123
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  mongo-data:

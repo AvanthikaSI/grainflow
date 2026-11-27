@@ -22,21 +22,21 @@ export function ReportDateRange({
   return (
     <section className="panel form-panel report-filter-panel">
       <div className="panel-header">
-        <div><p className="eyebrow">REPORT FILTER</p><h2>Date range</h2></div>
-        <span className="soft-pill"><Filter size={13} /> Shared across every report</span>
+        <h2>Date range</h2>
+        <span className="soft-pill"><Filter size={13} aria-hidden="true" /> Shared across every report</span>
       </div>
       <div className="form-grid report-date-grid">
         <div className="field">
-          <label>From date</label>
-          <input className="text-control" type="date" value={from} onChange={(event) => onFromChange(event.target.value)} />
+          <label htmlFor="report-from-date">From date</label>
+          <input id="report-from-date" className="text-control" type="date" value={from} onChange={(event) => onFromChange(event.target.value)} />
         </div>
         <div className="field">
-          <label>To date</label>
-          <input className="text-control" type="date" value={to} onChange={(event) => onToChange(event.target.value)} />
+          <label htmlFor="report-to-date">To date</label>
+          <input id="report-to-date" className="text-control" type="date" value={to} onChange={(event) => onToChange(event.target.value)} />
         </div>
         <div className="report-filter-actions">
-          <button className="secondary-button" onClick={onClear}>Clear</button>
-          <button className="primary-button" onClick={onApply} disabled={loading}>{loading ? "Loading…" : "Apply filters"}</button>
+          <button type="button" className="secondary-button" onClick={onClear}>Clear</button>
+          <button type="button" className="primary-button" onClick={onApply} disabled={loading}>{loading ? "Loading…" : "Apply filters"}</button>
         </div>
       </div>
     </section>

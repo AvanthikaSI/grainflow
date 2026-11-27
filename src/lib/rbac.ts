@@ -27,6 +27,9 @@ const readOnlyTeam: readonly Role[] = ["admin", "accountant", "owner"];
 export const permissions = {
   "dashboard.read": allRoles,
 
+  "chat.read": allRoles,
+  "chat.write": allRoles,
+
   "users.read": ["admin", "owner"],
   "users.create": ["admin"],
   "users.update": ["admin"],
@@ -59,7 +62,7 @@ export const permissions = {
 
   "purchases.read": ["admin", "production", "accountant", "owner"],
   "purchases.create": operationsTeam,
-  "purchases.update": ["admin", "production"],
+  "purchases.update": [],
   "purchases.delete": [],
 
   "production-runs.read": ["admin", "production", "accountant", "owner"],

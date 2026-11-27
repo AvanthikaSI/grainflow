@@ -1,6 +1,11 @@
 import { Types } from "mongoose";
 import { AppError } from "@/src/lib/apiError";
-import { recomputeWeightedAverageCost } from "@/src/lib/costing";
+import {
+  paisaFromRateSubPaisa,
+  RATE_SUB_PAISA_SCALE,
+  rateSubPaisaFromPurchaseRate,
+  recomputeWeightedAverageCostSubPaisa,
+} from "@/src/lib/costing";
 import { connectDB } from "@/src/lib/db";
 import { getClosingBalance, postStockMovement } from "@/src/lib/ledger";
 import { withTransaction } from "@/src/lib/transactions";
@@ -39,8 +44,17 @@ export async function createPurchase(input: {
       if (!item) throw new AppError(404, `Inventory item not found: ${line.itemId}`);
 
       const definition: UnitDefinition = { baseUnit: item.baseUnit, cartonSize: item.unitsPerCarton };
-      const qtyBase = convertToBaseUnit(line.qty, line.unit, definition);
-      const ratePaisaPerBaseUnit = Math.round(line.ratePaisa / getConversionFactor(line.unit, definition));
+      let factor: number;
+      let qtyBase: number;
+      try {
+        factor = getConversionFactor(line.unit, definition);
+        qtyBase = convertToBaseUnit(line.qty, line.unit, definition);
+      } catch (error) {
+        throw new AppError(400, error instanceof Error ? `${error.message} for ${item.name}` : `Invalid unit for ${item.name}`);
+      }
+      const rateSubPaisaPerBaseUnit = rateSubPaisaFromPurchaseRate(line.ratePaisa, factor);
+      const ratePaisaPerBaseUnit = paisaFromRateSubPaisa(rateSubPaisaPerBaseUnit);
+      const purchasedValuePaisa = Math.round(line.qty * line.ratePaisa);
       const batchNumber = line.batchNumber?.trim() || undefined;
       if (line.expiryDate && !batchNumber) throw new AppError(400, `Batch number is required when an expiry date is provided for ${item.name}`);
       if (line.expiryDate && Number.isNaN(line.expiryDate.getTime())) throw new AppError(400, `Invalid expiry date for ${item.name}`);
@@ -64,12 +78,16 @@ export async function createPurchase(input: {
 
       if (input.status !== "draft") {
         const balance = await getClosingBalance(item.id.toString(), undefined, session);
-        item.weightedAverageCostPaisa = recomputeWeightedAverageCost({
+        const existingSubPaisaRate = item.weightedAverageCostSubPaisa
+          ?? (item.weightedAverageCostPaisa ?? 0) * RATE_SUB_PAISA_SCALE;
+        const nextWacSubPaisa = recomputeWeightedAverageCostSubPaisa({
           currentQtyBase: balance.closing,
-          currentWeightedAverageCostPaisa: item.weightedAverageCostPaisa ?? 0,
+          currentWeightedAverageCostSubPaisa: existingSubPaisaRate,
           purchasedQtyBase: qtyBase,
-          purchasedRatePaisaPerBaseUnit: ratePaisaPerBaseUnit,
+          purchasedValuePaisa,
         });
+        item.weightedAverageCostSubPaisa = nextWacSubPaisa;
+        item.weightedAverageCostPaisa = paisaFromRateSubPaisa(nextWacSubPaisa);
         item.costUpdatedAt = new Date();
         await item.save({ session });
 
@@ -79,6 +97,8 @@ export async function createPurchase(input: {
           direction: "in",
           qtyBase,
           ratePaisaPerBaseUnit,
+          rateSubPaisaPerBaseUnit,
+          totalValuePaisa: purchasedValuePaisa,
           sourceType: "purchase",
           sourceId: purchaseId.toString(),
           lineKey: `purchase:${purchaseId.toString()}:${index}`,
@@ -98,6 +118,7 @@ export async function createPurchase(input: {
         qtyBase,
         ratePaisa: line.ratePaisa,
         ratePaisaPerBaseUnit,
+        rateSubPaisaPerBaseUnit,
         batchId,
         batchNumber,
         expiryDate: line.expiryDate,

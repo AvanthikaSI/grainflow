@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function RoleLayout({ role, pathname, children }: { role: Role; pathname: string; children: ReactNode }) {
   const user = await requirePageAccess(pathname);
+  const activeRole = user.role ?? role;
   let counts = { orders: 0, production: 0 };
   let workspaceName = "Your factory";
 
@@ -24,7 +25,13 @@ export async function RoleLayout({ role, pathname, children }: { role: Role; pat
   }
 
   return (
-    <RoleShell role={role} userName={user.name ?? roleLabels[role]} workspaceName={workspaceName} counts={counts}>
+    <RoleShell
+      role={activeRole}
+      userName={user.name ?? roleLabels[activeRole]}
+      userEmail={user.email ?? ""}
+      workspaceName={workspaceName}
+      counts={counts}
+    >
       {children}
     </RoleShell>
   );

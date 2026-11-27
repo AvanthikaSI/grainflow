@@ -86,7 +86,8 @@
       "baseUnit": "g",
       "reorderLevel": 20000,
       "openingQtyBase": 100000,
-      "openingRatePaisaPerBaseUnit": 4
+      "openingRatePaisa": 4200,
+      "openingRateUnit": "kg"
     },
     {
       "key": "oil",
@@ -95,7 +96,8 @@
       "baseUnit": "ml",
       "reorderLevel": 5000,
       "openingQtyBase": 30000,
-      "openingRatePaisaPerBaseUnit": 12
+      "openingRatePaisa": 14000,
+      "openingRateUnit": "L"
     },
     {
       "key": "spice",
@@ -104,7 +106,8 @@
       "baseUnit": "g",
       "reorderLevel": 1000,
       "openingQtyBase": 5000,
-      "openingRatePaisaPerBaseUnit": 20
+      "openingRatePaisa": 20000,
+      "openingRateUnit": "kg"
     },
     {
       "key": "pouch",
@@ -114,7 +117,8 @@
       "unitsPerCarton": 100,
       "reorderLevel": 100,
       "openingQtyBase": 500,
-      "openingRatePaisaPerBaseUnit": 200
+      "openingRatePaisa": 250,
+      "openingRateUnit": "piece"
     },
     {
       "key": "carton",
@@ -124,7 +128,8 @@
       "unitsPerCarton": 20,
       "reorderLevel": 5,
       "openingQtyBase": 600,
-      "openingRatePaisaPerBaseUnit": 75
+      "openingRatePaisa": 1500,
+      "openingRateUnit": "carton"
     }
   ],
   "products": [
@@ -225,10 +230,10 @@
       "yieldVariancePct": -6,
       "oilVariancePct": 5,
       "pouchVariancePct": -3,
-      "materialCostPaisa": 362300,
-      "totalCostPaisa": 542300,
-      "costPerPacketPaisa": 2885,
-      "marginPaisa": 2115,
+      "materialCostPaisa": 405500,
+      "totalCostPaisa": 585500,
+      "costPerPacketPaisa": 3114,
+      "marginPaisa": 1886,
       "salesReport": {
         "invoices": 1,
         "taxableValuePaisa": 750000,

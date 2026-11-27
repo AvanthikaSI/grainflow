@@ -4,7 +4,7 @@ import { ProductionWorkspace } from "@/src/components/production-workspace";
 import { ResourceWorkspace } from "@/src/components/resource-workspace";
 import { SalesWorkspace } from "@/src/components/sales-workspace";
 import { requirePageAccess } from "@/src/lib/auth-guards";
-import { resourceConfigs } from "@/src/lib/resource-config";
+import { resourceConfigs, resourceOrder } from "@/src/lib/resource-config";
 import { actionPermission, canAccess } from "@/src/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +56,8 @@ export default async function RecordsPage({ params, searchParams }: { params: { 
     })
     .map((action) => action.label);
 
+  const accessibleResources = resourceOrder.filter((name) => canAccess(user.role, `${name}.read`));
+
   return (
     <ResourceWorkspace
       resource={params.resource}
@@ -63,6 +65,7 @@ export default async function RecordsPage({ params, searchParams }: { params: { 
       canEdit={!config.readOnly && canAccess(user.role, `${params.resource}.update`)}
       canDelete={canAccess(user.role, `${params.resource}.delete`)}
       allowedActions={allowedActions}
+      accessibleResources={accessibleResources}
       focusId={searchParams.record}
     />
   );

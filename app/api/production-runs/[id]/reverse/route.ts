@@ -12,6 +12,6 @@ export async function POST(_: NextRequest, { params }: { params: { id: string } 
   return withErrorHandling(async () => {
     await connectDB();
     const actor = await requireApiAccess("production-runs.reverse");
-    return withActor(actor.id, () => reverseProductionRun(params.id, actor.id));
+    return ok(await withActor(actor.id, () => reverseProductionRun(params.id, actor.id)));
   });
 }

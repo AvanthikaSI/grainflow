@@ -8,6 +8,7 @@ import { formatCount, formatPaisa, paisaFromRupees } from "@/src/lib/money";
 import { productionCopy, type ProductionCopy, type ProductionLanguage } from "@/src/lib/production-i18n";
 import { convertToBaseUnit, getConversionFactor, unitOptions, type Unit, type UnitDefinition } from "@/src/lib/units";
 import { formatDate, StatusPill } from "@/src/components/ui";
+import { useConfirm } from "@/src/components/confirm-dialog";
 
 type DocRef = string | { _id?: string; name?: string; baseUnit?: string; unitsPerCarton?: number; sellingPricePaisa?: number } | null;
 type OverheadType = "labour" | "power" | "gas" | "other";
@@ -201,6 +202,7 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
   canReverse: boolean;
   focusId?: string;
 }) {
+  const confirm = useConfirm();
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [runs, setRuns] = useState<RunDoc[]>([]);
   const [attention, setAttention] = useState<RunDoc[]>([]);
@@ -379,7 +381,13 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
   };
 
   const reverse = async () => {
-    if (!selectedRunId || !window.confirm(copy.reverseConfirm)) return;
+    if (!selectedRunId) return;
+    if (!(await confirm({
+      title: copy.reverseConfirm,
+      description: "Offsetting stock movements will be posted and the run will be marked cancelled.",
+      confirmLabel: "Reverse run",
+      tone: "danger",
+    }))) return;
     setReversing(true);
     setError("");
     try {
@@ -414,37 +422,36 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
     <main className="page-wrap">
       <div className="page-heading record-heading">
         <div>
-          <p className="eyebrow">{copy.control}</p>
           <h1>{copy.heading}</h1>
           <p className="subtitle">{copy.subtitle}</p>
         </div>
         <div className="heading-actions">
-          <button className="secondary-button" onClick={toggleLanguage}><Languages size={16} /> {language === "en" ? "தமிழ்" : "English"}</button>
-          <Link href="/costing" className="secondary-button"><Scale size={16} /> {copy.costing}</Link>
-          <button className="secondary-button" onClick={() => void loadRuns()}><RefreshCw size={16} /> {copy.refresh}</button>
-          {canCreate ? <button className="primary-button" onClick={openForm}><Plus size={17} /> {showForm ? copy.closeForm : copy.newRun}</button> : null}
+          <button type="button" className="secondary-button" onClick={toggleLanguage}><Languages size={16} aria-hidden="true" /> {language === "en" ? "தமிழ்" : "English"}</button>
+          <Link href="/costing" className="secondary-button"><Scale size={16} aria-hidden="true" /> {copy.costing}</Link>
+          <button type="button" className="secondary-button" onClick={() => void loadRuns()}><RefreshCw size={16} aria-hidden="true" /> {copy.refresh}</button>
+          {canCreate ? <button type="button" className="primary-button" onClick={openForm}><Plus size={17} aria-hidden="true" /> {showForm ? copy.closeForm : copy.newRun}</button> : null}
         </div>
       </div>
 
-      {error ? <div className="inline-error">{error}</div> : null}
-      {message ? <div className="inline-success"><Check size={15} /> {message}<button onClick={() => setMessage("")}><X size={14} /></button></div> : null}
-      {focusId ? <div className="inline-success"><Check size={15} /> {copy.showingRun} <span className="mono">{focusId.slice(-8)}</span><Link href="/records/production-runs">{copy.showAll}</Link></div> : null}
+      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      {message ? <div className="inline-success" role="status" aria-live="polite"><Check size={15} aria-hidden="true" /> {message}<button type="button" aria-label="Dismiss message" onClick={() => setMessage("")}><X size={14} aria-hidden="true" /></button></div> : null}
+      {focusId ? <div className="inline-success" role="status" aria-live="polite"><Check size={15} aria-hidden="true" /> {copy.showingRun} <span className="mono">{focusId.slice(-8)}</span><Link href="/records/production-runs">{copy.showAll}</Link></div> : null}
 
       {attention.length ? (
         <section className="panel table-panel attention-panel">
           <div className="table-toolbar">
-            <div><p className="eyebrow">{copy.attention}</p><h2>{copy.flaggedRuns}</h2></div>
-            <span className="soft-pill"><AlertTriangle size={13} /> {attention.length} {copy.flagged}</span>
+            <h2>{copy.flaggedRuns}</h2>
+            <span className="soft-pill"><AlertTriangle size={13} aria-hidden="true" /> {attention.length} {copy.flagged}</span>
           </div>
           <div className="attention-list">
             {attention.map((run) => (
-              <button className="attention-item" key={run._id} onClick={() => void loadDetail(run._id)}>
-                <span className="attention-icon"><AlertTriangle size={15} /></span>
+              <button type="button" className="attention-item" key={run._id} onClick={() => void loadDetail(run._id)}>
+                <span className="attention-icon" aria-hidden="true"><AlertTriangle size={15} /></span>
                 <span className="attention-copy">
                   <strong>{refName(run.productId, "Product")}</strong>
                   <small>{formatDate(run.runDate)} · {copy.yield} {varianceText(run.yieldVariancePct)} · {run.varianceFlags?.length ?? 0} {copy.flags}</small>
                 </span>
-                <ChevronRight size={15} />
+                <ChevronRight size={15} aria-hidden="true" />
               </button>
             ))}
           </div>
@@ -454,34 +461,34 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
       {showForm && canCreate ? (
         <section className="panel form-panel">
           <div className="panel-header">
-            <div><p className="eyebrow">{copy.newRunEyebrow}</p><h2>{copy.issuePost}</h2></div>
-            <button className="icon-button" onClick={openForm}><X size={16} /></button>
+            <h2>{copy.issuePost}</h2>
+            <button type="button" className="icon-button" aria-label="Close production form" onClick={openForm}><X size={16} aria-hidden="true" /></button>
           </div>
 
           <div className="form-grid">
             <div className="field">
-              <label>{copy.product}</label>
-              <select className="select-control" value={selectedProductId} onChange={(event) => void loadPlan(event.target.value)}>
+              <label htmlFor="prod-product">{copy.product}</label>
+              <select id="prod-product" className="select-control" value={selectedProductId} onChange={(event) => void loadPlan(event.target.value)}>
                 <option value="">{copy.selectProduct}</option>
                 {products.map((product) => <option key={product._id} value={product._id}>{product.name}</option>)}
               </select>
               <small>{copy.latestBomHelp}</small>
             </div>
             <div className="field">
-              <label>{copy.runDate}</label>
-              <input className="text-control" type="date" value={runDate} onChange={(event) => setRunDate(event.target.value)} />
+              <label htmlFor="prod-run-date">{copy.runDate}</label>
+              <input id="prod-run-date" className="text-control" type="date" value={runDate} onChange={(event) => setRunDate(event.target.value)} />
             </div>
           </div>
 
           {planLoading ? <div className="loading-state">{copy.loadingBom}</div> : null}
-          {!planLoading && !plan && selectedProductId ? <div className="empty-state"><span className="empty-icon"><Factory size={20} /></span><div><strong>{copy.noBomTitle}</strong><p>{copy.noBomHelp}</p></div></div> : null}
+          {!planLoading && !plan && selectedProductId ? <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Factory size={20} /></span><div><strong>{copy.noBomTitle}</strong><p>{copy.noBomHelp}</p></div></div> : null}
 
           {plan ? (
             <>
               <div className="planned-banner">
-                <div><span className="eyebrow">{copy.plannedReadOnly}</span><strong>{plan.product.name}</strong><small>BOM v{plan.bom.version} · {formatDate(plan.bom.effectiveFrom)}</small></div>
-                <div className="planned-stat"><span className="eyebrow">{copy.batchOutput}</span><strong>{formatCount(plan.bom.batchExpectedOutputQty)} {plan.product.baseUnit ?? "packet"}</strong></div>
-                <div className="planned-stat"><span className="eyebrow">{copy.tolerance}</span><strong>{plan.bom.tolerancePct}%</strong></div>
+                <div><span className="planned-label">{copy.plannedReadOnly}</span><strong>{plan.product.name}</strong><small>BOM v{plan.bom.version} · {formatDate(plan.bom.effectiveFrom)}</small></div>
+                <div className="planned-stat"><span className="planned-label">{copy.batchOutput}</span><strong>{formatCount(plan.bom.batchExpectedOutputQty)} {plan.product.baseUnit ?? "packet"}</strong></div>
+                <div className="planned-stat"><span className="planned-label">{copy.tolerance}</span><strong>{plan.bom.tolerancePct}%</strong></div>
               </div>
 
               <div className="table-wrap production-issue-wrap">
@@ -498,9 +505,9 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
                         <tr key={line.itemId} className={flagged ? "flagged-row" : ""}>
                           <td><strong>{line.itemName}</strong><small>{line.baseUnit} {copy.baseUnit}</small></td>
                           <td className="planned-value">{formatCount(line.plannedQty)} {line.plannedUnit}<small>{formatCount(line.plannedBaseQty)} {line.baseUnit}</small></td>
-                          <td><input className="text-control" type="number" min="0" step="any" value={line.qty} onChange={(event) => setIssues((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, qty: event.target.value } : row))} /></td>
+                          <td><input aria-label={`${line.itemName} ${copy.actualIssued}`} className="text-control" type="number" min="0" step="any" inputMode="decimal" value={line.qty} onChange={(event) => setIssues((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, qty: event.target.value } : row))} /></td>
                           <td>
-                            <select className="select-control" value={line.unit} onChange={(event) => setIssues((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row))}>
+                            <select aria-label={`${line.itemName} ${copy.unit}`} className="select-control" value={line.unit} onChange={(event) => setIssues((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row))}>
                               {compatibleUnits(line.baseUnit, line.cartonSize).map((unit) => <option key={unit} value={unit}>{unit}</option>)}
                             </select>
                           </td>
@@ -516,16 +523,16 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
               <div className="production-output-grid">
                 <div className="production-output-card">
                   <div className="field">
-                    <label>{copy.actualOutput} ({plan.product.baseUnit ?? "packet"})</label>
-                    <input className="text-control" type="number" min="1" step="1" value={actualOutput} onChange={(event) => setActualOutput(event.target.value)} />
+                    <label htmlFor="prod-actual-output">{copy.actualOutput} ({plan.product.baseUnit ?? "packet"})</label>
+                    <input id="prod-actual-output" className="text-control" type="number" min="1" step="1" inputMode="numeric" value={actualOutput} onChange={(event) => setActualOutput(event.target.value)} />
                   </div>
                   <div className="field">
-                    <label>{copy.outputBatch}</label>
-                    <input className="text-control" value={outputBatchNumber} onChange={(event) => setOutputBatchNumber(event.target.value)} placeholder={copy.batchPlaceholder} />
+                    <label htmlFor="prod-output-batch">{copy.outputBatch}</label>
+                    <input id="prod-output-batch" className="text-control" spellCheck={false} value={outputBatchNumber} onChange={(event) => setOutputBatchNumber(event.target.value)} placeholder={copy.batchPlaceholder} />
                   </div>
                   <div className="field">
-                    <label>{copy.bestBefore}</label>
-                    <input className="text-control" type="date" value={outputExpiryDate} onChange={(event) => setOutputExpiryDate(event.target.value)} />
+                    <label htmlFor="prod-expiry-date">{copy.bestBefore}</label>
+                    <input id="prod-expiry-date" className="text-control" type="date" value={outputExpiryDate} onChange={(event) => setOutputExpiryDate(event.target.value)} />
                   </div>
                   <div className="yield-preview">
                     <span className={`variance-badge ${yieldPreview !== null && Math.abs(yieldPreview) > plan.bom.tolerancePct ? "flagged" : "within"}`}>{varianceText(yieldPreview)}</span>
@@ -534,12 +541,12 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
                 </div>
 
                 <div className="production-output-card">
-                  <div className="wastage-heading"><div><span className="eyebrow">{copy.wastage}</span><strong>{copy.wastageNotes}</strong></div><button className="add-line" onClick={() => setWastage((current) => [...current, wastageRow()])}><Plus size={14} /> {copy.addWastage}</button></div>
+                  <div className="wastage-heading"><div><strong>{copy.wastageNotes}</strong><small>{copy.wastage}</small></div><button type="button" className="add-line" onClick={() => setWastage((current) => [...current, wastageRow()])}><Plus size={14} aria-hidden="true" /> {copy.addWastage}</button></div>
                   {wastage.map((row, index) => (
                     <div className="wastage-row" key={row.id}>
-                      <input className="text-control" value={row.label} placeholder={copy.wastagePlaceholder} onChange={(event) => setWastage((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, label: event.target.value } : item))} />
-                      <input className="text-control" type="number" min="0" step="any" value={row.qty} placeholder={copy.qty} onChange={(event) => setWastage((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, qty: event.target.value } : item))} />
-                      <button className="icon-button" onClick={() => setWastage((current) => current.length === 1 ? [wastageRow()] : current.filter((_, rowIndex) => rowIndex !== index))} aria-label={copy.removeWastageRow}><Trash2 size={14} /></button>
+                      <input aria-label={copy.wastagePlaceholder} className="text-control" value={row.label} placeholder={copy.wastagePlaceholder} onChange={(event) => setWastage((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, label: event.target.value } : item))} />
+                      <input aria-label={copy.qty} className="text-control" type="number" min="0" step="any" inputMode="decimal" value={row.qty} placeholder={copy.qty} onChange={(event) => setWastage((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, qty: event.target.value } : item))} />
+                      <button type="button" className="icon-button" onClick={() => setWastage((current) => current.length === 1 ? [wastageRow()] : current.filter((_, rowIndex) => rowIndex !== index))} aria-label={copy.removeWastageRow}><Trash2 size={14} aria-hidden="true" /></button>
                     </div>
                   ))}
                   <small>{copy.wastageLabelsHelp}</small>
@@ -547,19 +554,19 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
 
                 <div className="production-output-card production-overhead-card">
                   <div className="wastage-heading">
-                    <div><span className="eyebrow">{copy.directOverheads}</span><strong>{copy.overheadsAllocated}</strong></div>
+                    <div><strong>{copy.overheadsAllocated}</strong><small>{copy.directOverheads}</small></div>
                     <div className="cost-heading-actions">
-                      <span className="soft-pill"><Coins size={13} /> {formatPaisa(overheadPreviewPaisa)}</span>
-                      <button className="add-line" onClick={() => setOverheads((current) => [...current, overheadRow()])}><Plus size={14} /> {copy.add}</button>
+                      <span className="soft-pill"><Coins size={13} aria-hidden="true" /> {formatPaisa(overheadPreviewPaisa)}</span>
+                      <button type="button" className="add-line" onClick={() => setOverheads((current) => [...current, overheadRow()])}><Plus size={14} aria-hidden="true" /> {copy.add}</button>
                     </div>
                   </div>
                   {overheads.map((row, index) => (
                     <div className="overhead-row" key={row.id}>
-                      <select className="select-control" value={row.type} onChange={(event) => setOverheads((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, type: event.target.value as OverheadType } : item))}>
+                      <select aria-label={copy.directOverheads} className="select-control" value={row.type} onChange={(event) => setOverheads((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, type: event.target.value as OverheadType } : item))}>
                         {overheadTypeOptions.map((option) => <option key={option} value={option}>{copy[option]}</option>)}
                       </select>
-                      <input className="text-control" type="number" min="0" step="0.01" value={row.amount} placeholder={copy.amountPlaceholder} onChange={(event) => setOverheads((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, amount: event.target.value } : item))} />
-                      <button className="icon-button" onClick={() => setOverheads((current) => current.length === 1 ? [overheadRow()] : current.filter((_, rowIndex) => rowIndex !== index))} aria-label={copy.removeOverheadRow}><Trash2 size={14} /></button>
+                      <input aria-label={copy.amountPlaceholder} className="text-control" type="number" min="0" step="0.01" inputMode="decimal" value={row.amount} placeholder={copy.amountPlaceholder} onChange={(event) => setOverheads((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, amount: event.target.value } : item))} />
+                      <button type="button" className="icon-button" onClick={() => setOverheads((current) => current.length === 1 ? [overheadRow()] : current.filter((_, rowIndex) => rowIndex !== index))} aria-label={copy.removeOverheadRow}><Trash2 size={14} aria-hidden="true" /></button>
                     </div>
                   ))}
                   <small>{copy.costFormula}</small>
@@ -567,8 +574,8 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
               </div>
 
               <div className="form-actions">
-                <button className="secondary-button" onClick={() => setShowForm(false)}>{copy.cancel}</button>
-                <button className="primary-button" disabled={saving} onClick={() => void submit()}>{saving ? copy.posting : copy.postRun}</button>
+                <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>{copy.cancel}</button>
+                <button type="button" className="primary-button" disabled={saving} onClick={() => void submit()}>{saving ? copy.posting : copy.postRun}</button>
               </div>
             </>
           ) : null}
@@ -590,13 +597,13 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
 
       <section className="panel table-panel">
         <div className="table-toolbar">
-          <div><p className="eyebrow">{copy.runHistory}</p><h2>{loading ? copy.loading : `${formatCount(runs.length)} ${copy.productionRuns}`}</h2></div>
-          <button className="icon-button" onClick={() => void loadRuns()} aria-label={copy.refreshRuns}><RefreshCw size={16} /></button>
+          <h2>{loading ? copy.loading : `${formatCount(runs.length)} ${copy.productionRuns}`}</h2>
+          <button type="button" className="icon-button" onClick={() => void loadRuns()} aria-label={copy.refreshRuns}><RefreshCw size={16} aria-hidden="true" /></button>
         </div>
         {loading ? <div className="loading-state">{copy.loadingRuns}</div> : runs.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>{copy.date}</th><th>{copy.product}</th><th>{copy.planned}</th><th>{copy.actual}</th><th>{copy.yieldVariance}</th><th>{copy.flags}</th><th>{copy.status}</th><th /></tr></thead>
+              <thead><tr><th>{copy.date}</th><th>{copy.product}</th><th>{copy.planned}</th><th>{copy.actual}</th><th>{copy.yieldVariance}</th><th>{copy.flags}</th><th>{copy.status}</th><th><span className="sr-only">{copy.openDetail}</span></th></tr></thead>
               <tbody>
                 {runs.map((run) => (
                   <tr key={run._id} className={run.varianceFlags?.length ? "flagged-row" : ""}>
@@ -607,13 +614,13 @@ export function ProductionWorkspace({ canCreate, canReverse, focusId }: {
                     <td><span className={`variance-badge ${run.varianceFlags?.length ? "flagged" : "within"}`}>{varianceText(run.yieldVariancePct)}</span></td>
                     <td><span className="soft-pill">{run.varianceFlags?.length ?? 0}</span></td>
                     <td><StatusPill value={run.status} /></td>
-                    <td><button className="row-action" onClick={() => void loadDetail(run._id)}>{copy.openDetail} <ChevronRight size={13} /></button></td>
+                    <td><button type="button" className="row-action" onClick={() => void loadDetail(run._id)}>{copy.openDetail} <ChevronRight size={13} aria-hidden="true" /></button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <div className="empty-state"><span className="empty-icon"><Factory size={20} /></span><div><strong>{copy.noRuns}</strong><p>{copy.noRunsHelp}</p></div></div>}
+        ) : <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Factory size={20} /></span><div><strong>{copy.noRuns}</strong><p>{copy.noRunsHelp}</p></div></div>}
       </section>
     </main>
   );
@@ -654,24 +661,27 @@ function RunDetail({ detail, copy, canCreate, canReverse, reversing, onReverse, 
   return (
     <section className="panel table-panel production-detail">
       <div className="panel-header">
-        <div><p className="eyebrow">{copy.detailRun} · {run._id.slice(-8)}</p><h2>{productName} <StatusPill value={run.status} /></h2></div>
+        <div>
+          <h2>{productName} <StatusPill value={run.status} /></h2>
+          <p className="panel-subcopy mono">{copy.detailRun} · {run._id.slice(-8)}</p>
+        </div>
         <div className="heading-actions">
-          {canReverse && run.status === "posted" ? <button className="secondary-button danger-text" disabled={reversing} onClick={onReverse}><RotateCcw size={15} /> {reversing ? copy.reversing : copy.reverseRun}</button> : null}
-          {canCreate && run.status === "cancelled" ? <button className="secondary-button" onClick={() => onCorrect(run)}><Plus size={15} /> {copy.correctedRun}</button> : null}
+          {canReverse && run.status === "posted" ? <button type="button" className="secondary-button danger-text" disabled={reversing} onClick={onReverse}><RotateCcw size={15} aria-hidden="true" /> {reversing ? copy.reversing : copy.reverseRun}</button> : null}
+          {canCreate && run.status === "cancelled" ? <button type="button" className="secondary-button" onClick={() => onCorrect(run)}><Plus size={15} aria-hidden="true" /> {copy.correctedRun}</button> : null}
         </div>
       </div>
 
       <div className="production-summary-grid">
-        <div className="summary-tile"><span className="eyebrow">{copy.plannedOutput}</span><strong>{formatCount(run.plannedOutputQty)}</strong><small>BOM v{run.bomSnapshot?.version ?? "—"} · {copy.tolerance} {tolerance}%</small></div>
-        <div className="summary-tile"><span className="eyebrow">{copy.actualOutputLabel}</span><strong>{formatCount(run.actualOutputQty)}</strong><small>{run.outputBatchNumber ? `${run.outputBatchNumber}${run.outputExpiryDate ? ` · ${copy.batchExpires} ${formatDate(run.outputExpiryDate)}` : ""}` : copy.postedToStock}</small></div>
-        <div className="summary-tile"><span className="eyebrow">{copy.yieldVariance}</span><strong><span className={`variance-badge ${yieldFlagged ? "flagged" : "within"}`}>{varianceText(run.yieldVariancePct)}</span></strong><small>{yieldFlagged ? copy.outsideTolerance : copy.withinTolerance}</small></div>
-        <div className="summary-tile"><span className="eyebrow">{copy.costPerPacket}</span><strong>{formatPaisa(costPerPacketPaisa)}</strong><small>{copy.costPerPacketHelp} {formatCount(run.actualOutputQty)}<span className="cost-inline-margin">{sellingPricePaisa > 0 ? `${formatPaisa(marginPaisa)} · ${marginPct}%` : copy.setSellingPrice}</span></small></div>
+        <div className="summary-tile"><span className="summary-tile-label">{copy.plannedOutput}</span><strong>{formatCount(run.plannedOutputQty)}</strong><small>BOM v{run.bomSnapshot?.version ?? "—"} · {copy.tolerance} {tolerance}%</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">{copy.actualOutputLabel}</span><strong>{formatCount(run.actualOutputQty)}</strong><small>{run.outputBatchNumber ? `${run.outputBatchNumber}${run.outputExpiryDate ? ` · ${copy.batchExpires} ${formatDate(run.outputExpiryDate)}` : ""}` : copy.postedToStock}</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">{copy.yieldVariance}</span><strong><span className={`variance-badge ${yieldFlagged ? "flagged" : "within"}`}>{varianceText(run.yieldVariancePct)}</span></strong><small>{yieldFlagged ? copy.outsideTolerance : copy.withinTolerance}</small></div>
+        <div className="summary-tile"><span className="summary-tile-label">{copy.costPerPacket}</span><strong>{formatPaisa(costPerPacketPaisa)}</strong><small>{copy.costPerPacketHelp} {formatCount(run.actualOutputQty)}<span className="cost-inline-margin">{sellingPricePaisa > 0 ? `${formatPaisa(marginPaisa)} · ${marginPct}%` : copy.setSellingPrice}</span></small></div>
       </div>
 
       <div className="cost-breakdown">
         <div className="cost-breakdown-head">
-          <div><p className="eyebrow">{copy.costingEngine}</p><h3>{copy.costMargin}</h3></div>
-          <span className="soft-pill"><Scale size={13} /> {copy.wacOverheads}</span>
+          <h3>{copy.costMargin}</h3>
+          <span className="soft-pill"><Scale size={13} aria-hidden="true" /> {copy.wacOverheads}</span>
         </div>
         <div className="cost-breakdown-grid">
           <div><span>{copy.rawMaterials}</span><strong>{formatPaisa(rawMaterialCostPaisa)}</strong></div>
@@ -690,8 +700,8 @@ function RunDetail({ detail, copy, canCreate, canReverse, reversing, onReverse, 
       </div>
 
       <div className="table-toolbar production-subsection">
-        <div><p className="eyebrow">{copy.plannedVsActual}</p><h2>{copy.componentConsumption}</h2></div>
-        {run.varianceFlags?.length ? <span className="soft-pill warn-pill"><AlertTriangle size={13} /> {run.varianceFlags.length} {copy.flags}</span> : <span className="soft-pill"><Check size={13} /> {copy.withinTolerance}</span>}
+        <h2>{copy.componentConsumption}</h2>
+        {run.varianceFlags?.length ? <span className="soft-pill warn-pill"><AlertTriangle size={13} aria-hidden="true" /> {run.varianceFlags.length} {copy.flags}</span> : <span className="soft-pill"><Check size={13} aria-hidden="true" /> {copy.withinTolerance}</span>}
       </div>
       <div className="table-wrap">
         <table>
@@ -719,7 +729,7 @@ function RunDetail({ detail, copy, canCreate, canReverse, reversing, onReverse, 
 
       <div className="production-detail-grid">
         <div>
-          <div className="table-toolbar production-subsection"><div><p className="eyebrow">{copy.wastage}</p><h2>{copy.runNotes}</h2></div></div>
+          <div className="table-toolbar production-subsection"><h2>{copy.runNotes}</h2></div>
           {Object.entries(run.wastage ?? {}).length ? (
             <div className="wastage-list">
               {Object.entries(run.wastage ?? {}).map(([label, qty]) => <div key={label}><span>{label}</span><strong>{formatCount(Number(qty))}</strong></div>)}
@@ -728,7 +738,7 @@ function RunDetail({ detail, copy, canCreate, canReverse, reversing, onReverse, 
           {run.varianceFlags?.length ? <ul className="flag-list">{run.varianceFlags.map((flag) => <li key={flag}>{flag}</li>)}</ul> : null}
         </div>
         <div>
-          <div className="table-toolbar production-subsection"><div><p className="eyebrow">{copy.ledgerTrace}</p><h2>{copy.stockEntries}</h2></div><Scale size={17} className="muted" /></div>
+          <div className="table-toolbar production-subsection"><h2>{copy.stockEntries}</h2><Scale size={17} className="muted" aria-hidden="true" /></div>
           {ledger.length ? (
             <div className="ledger-trace-list">
               {ledger.map((row) => (

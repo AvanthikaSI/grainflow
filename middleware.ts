@@ -23,6 +23,8 @@ export const config = {
   matcher: [
     "/",
     "/stock",
+    "/costing",
+    "/planning",
     "/settings",
     "/records/:path*",
     "/admin/:path*",

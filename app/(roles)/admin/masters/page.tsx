@@ -5,10 +5,10 @@ import { requirePageAccess } from "@/src/lib/auth-guards";
 export const dynamic = "force-dynamic";
 
 const masters = [
-  { resource: "products", title: "Products", description: "Pack sizes, HSN, GST rate and selling price.", icon: PackageCheck },
-  { resource: "customers", title: "Customers", description: "Retailers, distributors, GSTIN and state.", icon: Users },
+  { resource: "products", title: "Products", description: "Pack sizes, HSN, GST rate, and selling price.", icon: PackageCheck },
+  { resource: "customers", title: "Customers", description: "Retailers, distributors, GSTIN, and state.", icon: Users },
   { resource: "suppliers", title: "Suppliers", description: "Vendors for raw material and packaging receipts.", icon: Users },
-  { resource: "inventory-items", title: "Inventory items", description: "Raw materials, packaging, units and reorder levels.", icon: Boxes },
+  { resource: "inventory-items", title: "Inventory items", description: "Raw materials, packaging, units, and reorder levels.", icon: Boxes },
   { resource: "bom", title: "Bills of materials", description: "Batch recipes with line quantities and versions.", icon: ClipboardList },
   { resource: "price-list", title: "Price lists", description: "Optional customer-specific product prices.", icon: Tag },
 ];
@@ -20,9 +20,8 @@ export default async function MastersPage() {
     <main className="page-wrap">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">MASTER DATA</p>
-          <h1>Configure the factory</h1>
-          <p className="subtitle">Every downstream order, BOM, invoice and stock movement reads from these records.</p>
+          <h1>Configure factory masters</h1>
+          <p className="subtitle">Every downstream order, BOM, invoice, and stock movement reads from these records.</p>
         </div>
       </div>
 
@@ -31,9 +30,9 @@ export default async function MastersPage() {
           const Icon = master.icon;
           return (
             <Link key={master.resource} href={`/admin/masters/${master.resource}`} className="master-card">
-              <span className="card-icon"><Icon size={19} /></span>
+              <span className="card-icon" aria-hidden="true"><Icon size={19} /></span>
               <div><strong>{master.title}</strong><p>{master.description}</p></div>
-              <ArrowUpRight size={17} />
+              <ArrowUpRight size={17} aria-hidden="true" />
             </Link>
           );
         })}

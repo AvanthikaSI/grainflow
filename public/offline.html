@@ -5,15 +5,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Grainflow offline</title>
     <style>
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f7f5; color: #18332c; font-family: system-ui, sans-serif; }
-      main { max-width: 34rem; margin: 1.5rem; padding: 2rem; border-radius: 1rem; background: #fff; box-shadow: 0 18px 50px rgba(24, 51, 44, 0.12); }
-      h1 { margin-top: 0; }
-      p { line-height: 1.6; color: #4b625b; }
-      a { display: inline-block; margin-top: 0.75rem; padding: 0.7rem 1rem; border-radius: 0.6rem; background: #1f7a5c; color: #fff; text-decoration: none; }
+      :root { color-scheme: light dark; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f7f5; color: #11211e; font-family: system-ui, -apple-system, sans-serif; }
+      main { max-width: 34rem; margin: 1.5rem; padding: 2rem; border-radius: 1rem; background: #ffffff; border: 1px solid #e2e7e3; box-shadow: 0 18px 50px rgba(17, 33, 30, 0.08); }
+      .brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 1.25rem; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.025em; }
+      .flow { color: #D99A2B; }
+      h1 { margin: 0 0 0.75rem; font-size: 1.45rem; }
+      p { line-height: 1.6; color: #4a5d58; }
+      a { display: inline-block; margin-top: 0.75rem; padding: 0.7rem 1rem; border-radius: 0.625rem; background: #113d37; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 0.875rem; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #090a0d; color: #f1f3f6; }
+        main { background: #14171c; border-color: #262b34; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); }
+        p { color: #a3aab8; }
+        a { background: #2563eb; }
+      }
     </style>
   </head>
   <body>
     <main>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="offBadge" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1F5C4D" /><stop offset="100%" stop-color="#143F35" /></linearGradient>
+            <linearGradient id="offWave" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#E8B84B" /><stop offset="100%" stop-color="#F2CE6E" /></linearGradient>
+            <clipPath id="offClip"><rect x="8" y="8" width="144" height="144" rx="32" /></clipPath>
+          </defs>
+          <rect x="2" y="2" width="156" height="156" rx="36" fill="none" stroke="#E8B84B" stroke-width="3" />
+          <rect x="8" y="8" width="144" height="144" rx="32" fill="url(#offBadge)" />
+          <g clip-path="url(#offClip)">
+            <path d="M 24 112 C 55 98,85 126,116 108 C 128 101,136 103,136 103 L 136 128 C 120 140,96 118,64 132 C 46 140,32 136,24 130 Z" fill="url(#offWave)" opacity="0.9" />
+            <path d="M 24 126 C 52 114,84 138,112 122 C 124 115,132 117,136 119 L 136 136 C 118 146,92 128,62 140 C 44 147,32 143,24 138 Z" fill="#FBE6B0" opacity="0.55" />
+          </g>
+          <path d="M 80 120 C 74 98 86 82 80 60 C 75 42 85 28 80 14" stroke="#F7E2A6" stroke-width="4" fill="none" stroke-linecap="round" />
+          <ellipse cx="62" cy="106" rx="15" ry="7.5" transform="rotate(-35 62 106)" fill="#F7E2A6" />
+          <ellipse cx="98" cy="106" rx="15" ry="7.5" transform="rotate(35 98 106)" fill="#F7E2A6" />
+          <ellipse cx="60" cy="82" rx="13" ry="6.5" transform="rotate(-32 60 82)" fill="#F7E2A6" />
+          <ellipse cx="100" cy="82" rx="13" ry="6.5" transform="rotate(32 100 82)" fill="#F7E2A6" />
+          <ellipse cx="62" cy="58" rx="11" ry="5.5" transform="rotate(-30 62 58)" fill="#F7E2A6" />
+          <ellipse cx="98" cy="58" rx="11" ry="5.5" transform="rotate(30 98 58)" fill="#F7E2A6" />
+          <ellipse cx="65" cy="37" rx="9" ry="4.5" transform="rotate(-28 65 37)" fill="#F7E2A6" />
+          <ellipse cx="95" cy="37" rx="9" ry="4.5" transform="rotate(28 95 37)" fill="#F7E2A6" />
+          <ellipse cx="80" cy="16" rx="7" ry="9" fill="#F7E2A6" />
+        </svg>
+        <span>Grain<span class="flow">flow</span></span>
+      </div>
       <h1>You are offline</h1>
       <p>The cached sales screen may still be available. Orders captured while offline are stored on this device and will sync automatically when the connection returns.</p>
       <p>Do not clear browser storage before pending orders have synced.</p>

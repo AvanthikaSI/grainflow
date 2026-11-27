@@ -1,13 +1,37 @@
 import { loadEnvConfig } from "@next/env";
 import mongoose from "mongoose";
 import { withActor } from "../src/lib/audit";
+import {
+  paisaFromRateSubPaisa,
+  RATE_SUB_PAISA_SCALE,
+  rateSubPaisaFromPurchaseRate,
+  valuePaisaFromSubPaisaRate,
+} from "../src/lib/costing";
 import { connectDB } from "../src/lib/db";
 import { postStockMovement, rebuildStockBalances } from "../src/lib/ledger";
 import { hashPassword } from "../src/lib/password";
+import { getConversionFactor } from "../src/lib/units";
 import { BOM, Customer, InventoryItem, Product, Setting, Supplier, User } from "../src/models";
-import { loadSeedData } from "./lib/seed-data";
+import { loadSeedData, type SeedData } from "./lib/seed-data";
 
 loadEnvConfig(process.cwd());
+
+function openingRatesForItem(item: SeedData["inventoryItems"][number]) {
+  const rateSubPaisa = item.openingRatePaisa !== undefined
+    ? rateSubPaisaFromPurchaseRate(
+      item.openingRatePaisa,
+      getConversionFactor(item.openingRateUnit ?? item.baseUnit, {
+        baseUnit: item.baseUnit,
+        cartonSize: item.unitsPerCarton,
+      }),
+    )
+    : (item.openingRatePaisaPerBaseUnit ?? 0) * RATE_SUB_PAISA_SCALE;
+  return {
+    rateSubPaisa,
+    ratePaisa: paisaFromRateSubPaisa(rateSubPaisa),
+    totalValuePaisa: valuePaisaFromSubPaisaRate(item.openingQtyBase, rateSubPaisa),
+  };
+}
 
 function required<T>(map: Map<string, T>, key: string, label: string): T {
   const value = map.get(key);
@@ -73,13 +97,15 @@ async function main() {
 
   const itemIds = new Map<string, string>();
   for (const item of data.inventoryItems) {
+    const rates = openingRatesForItem(item);
     const created = await InventoryItem.create({
       name: item.name,
       category: item.category,
       baseUnit: item.baseUnit,
       unitsPerCarton: item.unitsPerCarton,
       reorderLevel: item.reorderLevel ?? 0,
-      weightedAverageCostPaisa: item.openingRatePaisaPerBaseUnit,
+      weightedAverageCostPaisa: rates.ratePaisa,
+      weightedAverageCostSubPaisa: rates.rateSubPaisa,
       isActive: true,
     });
     itemIds.set(item.key, created._id.toString());
@@ -138,12 +164,15 @@ async function main() {
 
   await withActor(actorId, async () => {
     for (const item of data.inventoryItems) {
+      const rates = openingRatesForItem(item);
       await postStockMovement({
         itemId: required(itemIds, item.key, "inventory item"),
         itemKind: item.category,
         direction: "in",
         qtyBase: item.openingQtyBase,
-        ratePaisaPerBaseUnit: item.openingRatePaisaPerBaseUnit,
+        ratePaisaPerBaseUnit: rates.ratePaisa,
+        rateSubPaisaPerBaseUnit: rates.rateSubPaisa,
+        totalValuePaisa: rates.totalValuePaisa,
         sourceType: "opening_balance",
         sourceId: required(itemIds, item.key, "inventory item"),
         lineKey: `seed:opening:${item.key}`,

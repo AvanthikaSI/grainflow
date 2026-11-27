@@ -10,10 +10,13 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
 
   return (
     <main className="page-wrap">
-      <div className="setup-banner">
-        <span className="setup-icon"><AlertTriangle size={20} /></span>
-        <div><strong>Something went wrong</strong><p>{error.message || "The workspace could not be loaded."}</p></div>
-        <button className="primary-button" onClick={reset}>Try again</button>
+      <div className="setup-banner" role="alert">
+        <span className="setup-icon" aria-hidden="true"><AlertTriangle size={20} /></span>
+        <div>
+          <strong>Something went wrong</strong>
+          <p>{error.message || "The workspace could not be loaded."}</p>
+        </div>
+        <button type="button" className="primary-button" onClick={reset}>Try again</button>
       </div>
     </main>
   );

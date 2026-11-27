@@ -15,6 +15,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const actor = await requireApiAccess("orders.approve");
     const body = approveOrderSchema.parse(await jsonBody(request).catch(() => ({})));
     body.createdBy = actor.id;
-    return withActor(actor.id, () => approveOrder(params.id, actor.id, body));
+    return ok(await withActor(actor.id, () => approveOrder(params.id, actor.id, body)));
   });
 }

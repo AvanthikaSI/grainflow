@@ -21,7 +21,7 @@ export type FieldConfig = {
 export type ColumnConfig = {
   key: string;
   label: string;
-  format?: "text" | "paisa" | "date" | "count" | "status" | "lines" | "coverage";
+  format?: "text" | "paisa" | "unitRate" | "date" | "count" | "status" | "lines" | "coverage";
 };
 
 export type ActionConfig = {
@@ -121,7 +121,7 @@ export const resourceConfigs: Record<string, ResourceConfig> = {
       { key: "category", label: "Category", format: "text" },
       { key: "baseUnit", label: "Base unit" },
       { key: "reorderLevel", label: "Reorder at", format: "count" },
-      { key: "weightedAverageCostPaisa", label: "WAC", format: "paisa" },
+      { key: "weightedAverageCostPaisa", label: "WAC", format: "unitRate" },
       { key: "isActive", label: "Status", format: "status" },
     ],
   },

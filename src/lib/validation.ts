@@ -227,7 +227,8 @@ export const patchSchemas = {
   bom: bomSchema.partial(),
   "price-list": priceListSchema.partial(),
   overheads: overheadSchema.partial(),
-  payments: paymentSchema.partial(),
+  // Payments are deliberately immutable here: changing amount/invoice through
+  // generic PATCH would bypass recordPayment's outstanding/cancelled checks.
 } as const;
 
 export const approveOrderSchema = z.object({

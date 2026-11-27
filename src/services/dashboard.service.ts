@@ -122,10 +122,10 @@ export async function getDashboardSnapshot(actor: DashboardActor = {}): Promise<
   const [settings, ordersToday, monthRevenueRows, productionRows, inventoryValuePaisa, outstandingRows] = await Promise.all([
     getSettings(),
     canReadOrders ? Order.countDocuments({ ...dashboardOrderFilter(actor), requestedAt: { $gte: startOfToday() } }) : Promise.resolve(0),
-    canReadInvoices ? aggregateRevenue() : Promise.resolve([] as Awaited<ReturnType<typeof aggregateRevenue>>),
+    canReadInvoices ? aggregateRevenue(actor) : Promise.resolve([] as Awaited<ReturnType<typeof aggregateRevenue>>),
     canReadProduction ? aggregateProduction() : Promise.resolve({ outputQty: 0, runCount: 0 }),
     canReadStock ? getInventoryValuationPaisa() : Promise.resolve(0),
-    canReadPayments ? aggregateOutstanding() : Promise.resolve([] as Awaited<ReturnType<typeof aggregateOutstanding>>),
+    canReadPayments ? aggregateOutstanding(actor) : Promise.resolve([] as Awaited<ReturnType<typeof aggregateOutstanding>>),
   ]);
 
   const orders = canReadOrders
@@ -240,9 +240,17 @@ export async function getNavigationCounts(actor: DashboardActor = {}) {
   return { orders: submittedOrders, production: flaggedRuns };
 }
 
-async function aggregateRevenue() {
+async function scopedInvoiceMatch(actor: DashboardActor = {}): Promise<Record<string, unknown>> {
+  if (actor.role !== "salesman") return {};
+  if (!actor.id) return { _id: { $exists: false } };
+  const orderIds = await Order.find({ salesmanId: actor.id }).distinct("_id");
+  return { orderId: { $in: orderIds } };
+}
+
+async function aggregateRevenue(actor: DashboardActor = {}) {
+  const scopeMatch = await scopedInvoiceMatch(actor);
   const aggregate = Invoice.aggregate([
-    { $match: { status: "active", invoiceDate: { $gte: startOfMonth() } } },
+    { $match: { status: "active", invoiceDate: { $gte: startOfMonth() }, ...scopeMatch } },
     { $group: { _id: null, total: { $sum: "$totalPaisa" } } },
   ]);
   return (await aggregate) as unknown as Array<{ total: number }>;
@@ -256,9 +264,10 @@ async function aggregateProduction() {
   return rows[0] ?? { outputQty: 0, runCount: 0 };
 }
 
-async function aggregateOutstanding() {
+async function aggregateOutstanding(actor: DashboardActor = {}) {
+  const scopeMatch = await scopedInvoiceMatch(actor);
   const aggregate = Invoice.aggregate([
-    { $match: { status: "active" } },
+    { $match: { status: "active", ...scopeMatch } },
     {
       $lookup: {
         from: "payments",
